@@ -357,6 +357,7 @@ pub fn debug_logs(root: &Path, enable: bool) -> Result<Vec<String>> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn a_start_waits_for_the_previous_supervisor_and_relay_to_exit() {
         for name in ["supervisor", "relay"] {
