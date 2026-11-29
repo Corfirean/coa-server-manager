@@ -2,70 +2,242 @@
   "components": {
     "upstream": {
       "repository": "jealous-sound/azerothcore-wotlk-coa",
-      "ref": "ca0298535462e58298c68f55d29599c48eecc08e",
-      "sha": "ca0298535462e58298c68f55d29599c48eecc08e"
+      "ref": "d51f552412880e30fe1a47356f4493de687106ff",
+      "sha": "d51f552412880e30fe1a47356f4493de687106ff"
     },
     "core": {
       "repository": "Corfirean/azerothcore-wotlk-coa",
-      "ref": "47326095efc257e4e29ed5b030376f26d2dbb096",
-      "sha": "47326095efc257e4e29ed5b030376f26d2dbb096"
+      "ref": "03ab4d92cca976df7d61c03bf47782dbd3c41409",
+      "sha": "03ab4d92cca976df7d61c03bf47782dbd3c41409"
     },
     "bots": {
       "repository": "Corfirean/mod-coa-playerbots",
-      "ref": "0f37ee911cd46dd4010e592fb7dc3989ef91c15f",
+      "ref": "57300a1cea54dea8cdd8693d95fb937dfd53bb78",
       "sha": "57300a1cea54dea8cdd8693d95fb937dfd53bb78"
     },
     "scaling": {
       "repository": "Corfirean/mod-coa-content-scaling",
-      "ref": "3c2febf636bd09087bb278e381b975271a70fdf6",
-      "sha": "3c2febf636bd09087bb278e381b975271a70fdf6"
+      "ref": "22fcfe25a729488ea9d6e58360eeff03b97745c0",
+      "sha": "22fcfe25a729488ea9d6e58360eeff03b97745c0"
     },
     "races": {
       "repository": "ilusixn/CustomRacesCoa",
-      "ref": "coa-custom-2.0.3",
-      "sha": "823011f7e00d8249f5aca6c8281d013dab110d45"
+      "ref": "coa-custom-2.0.6",
+      "sha": "c317f57cd49931ab576d95a3e995eb8d114a595a",
+      "assets": [
+        {
+          "name": "CoA-Custom-Races-V2-Credits.csv",
+          "size": 5504,
+          "digest": "sha256:292ae5b97ba9c32635fe859418ff054d96d17248dd1e93ae5d58861b41571223",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-Races-V2-Credits.csv"
+        },
+        {
+          "name": "CoA-Custom-Races-V2-Credits.xlsx",
+          "size": 10211,
+          "digest": "sha256:a2e517484b8e7792f62bea22e64110f01d07717949a4f7b3a5eed6a6b3d17f1e",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-Races-V2-Credits.xlsx"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-1.zip",
+          "size": 1513021586,
+          "digest": "sha256:a9dd51ed2d90fb048d549602f40f5429d56e2df0df5606a38781b358fa369568",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-1.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-10.zip",
+          "size": 73099250,
+          "digest": "sha256:035720776b66a18b965bbd7262154ea398f5425b8cd116fdfc5f663cd800316e",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-10.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-11.zip",
+          "size": 178667276,
+          "digest": "sha256:9a66f782be47f66ce4ec9f4f70cb1970218fe48950a031b39aa79c091008901b",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-11.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-12.zip",
+          "size": 1053879059,
+          "digest": "sha256:25d5711963dbae2fa9d030ee883dae6846bd8bcb099ed4cdc27f30fa31561a81",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-12.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-13.zip",
+          "size": 950359687,
+          "digest": "sha256:34efe8dfc1a7d7168298c24c530af5d3625e8a2c48b7183f5c82ad019ece3cf2",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-13.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-14.zip",
+          "size": 970584608,
+          "digest": "sha256:cb1c9b8e2b1fba065bd0f9a252eb20a2f1031828eddef90e3f72e8729124f18c",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-14.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-15.zip",
+          "size": 1106629165,
+          "digest": "sha256:718d45ef055aa09a48f14f74e2cb14ca3bd782d75a6e1e3f5148146f418af7b6",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-15.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-16.zip",
+          "size": 14217214,
+          "digest": "sha256:cdd9c345d9a0fa8ab9290348f83de6a5bcf05ae543bd3c58aa0d507c7725cb15",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-16.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-17.zip",
+          "size": 947478,
+          "digest": "sha256:707e09c8b95926e2d83bdc16adab763901951566caf6bf4fcebfdf4d7ba0e62a",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-17.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-18.zip",
+          "size": 57277519,
+          "digest": "sha256:04e335984443505fea88fa07930c7ecc35eec3fe7fe19cdca8dc731a688f1896",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-18.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-19.zip",
+          "size": 23737883,
+          "digest": "sha256:073144248c5032f0a56ad733937b10499b430a0bf7f43235442ba1bb46725559",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-19.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-2.zip",
+          "size": 1198283005,
+          "digest": "sha256:ab084a55509ccbcc2977a06dd0c01fa879973a1892baaacaeb3ff52f3dfc750e",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-2.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-20.zip",
+          "size": 37380749,
+          "digest": "sha256:83f176c4f7bc5c43b3591e0106c8ace21a70982acdc6c6ca08f458980c91c869",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-20.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-21.zip",
+          "size": 10280556,
+          "digest": "sha256:cc873d621d8a4b16c87202edecd7ba42585deb284242d60ee812a5d090090d2c",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-21.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-3.zip",
+          "size": 1671130705,
+          "digest": "sha256:0af34199f0739ce086adb0371d3de7c1a0f5ca9c62ecde6b0efe9286e33874a8",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-3.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-4.zip",
+          "size": 502385128,
+          "digest": "sha256:e0bd87172af989fa50a8e2b08ba4321c72b6265047482f051a1db3b80d55bcaa",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-4.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-5.zip",
+          "size": 168079711,
+          "digest": "sha256:73364ad1b58c6342641a848a3b20a835472834f600416606be1470386774ca78",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-5.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-6.zip",
+          "size": 1881526537,
+          "digest": "sha256:91db79b7b451856fa9e45daea52e0fe1c04676653dd8a88e6627f04ee7b47759",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-6.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-7.zip",
+          "size": 734725114,
+          "digest": "sha256:4c5532d775d206a3b913a6111040bb96b95c683b74c08a6131ed9f38db8e2b39",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-7.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-8.zip",
+          "size": 734216670,
+          "digest": "sha256:bdaa1d047e8767bd5715f1e8465d116220597d9c135a43e2dda02e12ce2e5526",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-8.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Client-9.zip",
+          "size": 195235400,
+          "digest": "sha256:0764893543084a12d15578fe734f66ba4519740794a6b3b3a38a08594c38c640",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Client-9.zip"
+        },
+        {
+          "name": "CoA-Custom-V2.0.6-Server.zip",
+          "size": 97131599,
+          "digest": "sha256:82d08655133cd880db97318a01dbd743f2e6d959c2689d06c0a80a1424308cb3",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/CoA-Custom-V2.0.6-Server.zip"
+        },
+        {
+          "name": "INSTALL-GUIDE.txt",
+          "size": 2504,
+          "digest": "sha256:da402117a90a60a029fdce9a94125ddd28b386a73f37c180992befca57e9f13a",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/INSTALL-GUIDE.txt"
+        },
+        {
+          "name": "PATCH-NOTES-V2.0.6.txt",
+          "size": 1673,
+          "digest": "sha256:9597235d0a2e12e7db9790c63e0d44a09a1b49b7ce97c875617a2d66be79fddc",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/PATCH-NOTES-V2.0.6.txt"
+        },
+        {
+          "name": "RACES.md",
+          "size": 8625,
+          "digest": "sha256:e1295b1425fc03a7a0939c63957ebcb638b852da190eba9499c3ebb7f9069b04",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/RACES.md"
+        },
+        {
+          "name": "SHA256SUMS.txt",
+          "size": 2144,
+          "digest": "sha256:5eb8b0bbc8e14f95756695f29c3fba043cf163ae56eea21a7beaf5b09fd199c5",
+          "url": "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.6/SHA256SUMS.txt"
+        }
+      ],
+      "server": [
+        {
+          "repository": "stefanw1337/azerothcore-wotlk-coa",
+          "branch": "stefanw1337-subclassing-test",
+          "sha": "02fea0b2c1c88ac4353a36a6b8c53b7e240ee754"
+        }
+      ],
+      "provenance": [
+        {
+          "repository": "ilusixn/Fading-Islands-Restore",
+          "sha": "e150de1cb496314af752e98021e57ca93d5d799d",
+          "used": "server/core-patches"
+        },
+        {
+          "repository": "ilusixn/Custom-Race-3.3.5a",
+          "sha": "ac907655bd43dec2eff1b4ff509f7fb574325c58",
+          "used": "server/core racials"
+        },
+        {
+          "repository": "ilusixn/ilusixn-dev-menu",
+          "sha": "ea50a8533a3402c69c8773677db1027ec1180d2c",
+          "used": "modules/mod-ilusixn-devmenu"
+        }
+      ]
     },
     "squid": {
       "repository": "Zyth45/mod-playerbots",
-      "ref": "v3.2.1",
-      "sha": "d3bb1f81509addd923bae2e0164b9ca94d485e97"
+      "ref": "v3.3.1",
+      "sha": "aa3103af455e5c59c5dfc3466b696003514121a3",
+      "patch": "patches/squid-coa-validation.patch",
+      "patchSha256": "72c6bf5b10dbf550ee219f14dbf0cdd5a39bfae0d4b14cc229d01a440752d7ea"
     },
     "build": {
       "repository": "Corfirean/coa-server-build",
-      "ref": "d32975e5488da4aec5e893bf37b890c6ab928bd6",
-      "sha": "d32975e5488da4aec5e893bf37b890c6ab928bd6"
+      "ref": "8cf0acbd19353df9d8fc91273fb268590296e411",
+      "sha": "8cf0acbd19353df9d8fc91273fb268590296e411"
     }
   },
   "notes": [
-    "The Twins' brother sits on the back of every Ghost Wolf and Travel Form look",
-    "Game masters can move the Thin Twins brother's seats live",
-    "The head picked at Two-Players creation decides who leads the pair",
-    "A seated Two-Players head rests with the body and can log out at once in towns",
-    "Two-Players brothers of the same class share one class resource",
-    "The Two-Players Twins show the right brother on the character screen",
-    "The second brother of a paired Two-Players Twin picks his own outfit",
-    "Paired Twins are shown as \"Warken & Flarken\"",
-    "A paired Two-Players brother walks beside the first instead of riding on his head",
-    "Two-Players Twins can send a pair request from the player menu",
-    "A paired Two-Players brother hops on his brother's back and rides in the saddle again",
-    "The paired second brother is dressed and the brothers pair up again after a relog",
-    "The Thin Twins brother no longer turns green after a shapeshift",
-    "A whisper to a Two-Players pair reaches both heads",
-    "Custom race characters keep their skin and hair after leaving a shapeshift form",
-    "Bonk Heads! speaks of brothers for the Two-Players Twins",
-    "The Twins get One Lazy Thin, a racial that turns them back into Kul Tirans",
-    "Custom Races 2.0.3 adds the Snagtooth to the Alliance",
-    "The Ride button shows only for the head that can use it",
-    "Bots drink real drinks to recover mana and use potions in combat",
-    "Scripted dungeon runs for bot groups, off by default",
-    "Reborn bots spend talent points, keep pets and buffs up, and fight with more abilities",
-    "CoABotInspector addon shows what each bot is doing",
-    "Bots and bot accounts are created only when you ask for them",
-    "Bots are no longer created with a race that cannot be played",
-    "Playerbot Characters is available as an optional server module",
-    "SQUID Playerbots 3.2.1 and Dungeon Clear 3.1.4",
-    "Updated Custom Races to 2.0.3",
-    "Updated SQUID Playerbots to 3.2.1",
-    "Updated the reviewed CoA upstream snapshot"
+    "Gilgoblin, Snagtooth and Titan racials from CoA Custom 2.0.6",
+    "Dungeon Finder creatures match your level again with Content Scaling on",
+    "Heirlooms need a level 60 character on the account, and Fel Commutation insures all slots",
+    "Upstream class, quest, dungeon and Worldforged fixes up to 29 November",
+    "Classic Heroic and Mythic dungeons are level 60 again",
+    "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6"
   ]
 }

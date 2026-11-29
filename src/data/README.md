@@ -2,8 +2,8 @@
 
 The Manager feed is imported from the canonical `changelog/history.json`. The
 server snapshot in this directory is copied from `Corfirean/coa-server-build`
-commit `902ed8eed3017e3ee8c31e5dc5e4df6f551362bf`, path
-`changelog/history.json`, on 2026-11-03. Only schema, component, repository and
+commit `82bd4db6a153c9625228ce49f4080ebd7bb66fb7`, path
+`changelog/history.json`, on 2026-11-29. Only schema, component, repository and
 releases are retained. Do not independently edit historical records here.
 
 At runtime the native read-only command fetches the fixed canonical URL, bounds
