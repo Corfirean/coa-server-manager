@@ -88,6 +88,29 @@ fn seconds_until(until: Instant) -> u64 {
     until.saturating_duration_since(Instant::now()).as_secs()
 }
 
+/// How long a start waits for the previous world's supervisor and relay to exit. After a crash Windows keeps the
+/// old world alive while it writes the dump, so an automatic restart arrives before they are gone.
+const PREVIOUS_SHUTDOWN: Duration = Duration::from_secs(45);
+
+fn wait_previous_shutdown(root: &Path, limit: Duration, progress: Progress) -> Result<()> {
+    let until = Instant::now() + limit;
+    let mut announced = false;
+    while state::running(root, "supervisor").is_some() || state::running(root, "relay").is_some() {
+        if Instant::now() >= until {
+            return Err(Error::Service(
+                ErrorCode::OperationInProgress,
+                "The previous world/relay shutdown did not finish in time. Check its logs and try again.".into(),
+            ));
+        }
+        if !announced {
+            progress("Waiting for the previous world/relay shutdown to finish...");
+            announced = true;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Ok(())
+}
+
 /// Start the world (and its database, unless it is shared), and wait until its console accepts commands.
 pub fn start_world(root: &Path, cfg: &Settings, offset: i32, supervisor: &Supervisor, progress: Progress) -> Result<()> {
     start_mysql(root, cfg, progress)?;
@@ -106,14 +129,9 @@ pub fn start_world(root: &Path, cfg: &Settings, offset: i32, supervisor: &Superv
         progress("Worldserver and bug-report relay are already running.");
         return Ok(());
     }
+    wait_previous_shutdown(root, PREVIOUS_SHUTDOWN, progress)?;
     ensure_free(cfg.world_port, progress)?;
     ensure_free(cfg.ra_port, progress)?;
-    if state::running(root, "supervisor").is_some() || state::running(root, "relay").is_some() {
-        return Err(Error::Service(
-            ErrorCode::OperationInProgress,
-            "The previous world/relay shutdown is still finishing. Try again shortly.".into(),
-        ));
-    }
     squid::prepare_playerbots(root, cfg.mysql_port, &|sql| mysql(root, Some(sql), None), progress)?;
     progress("Starting worldserver and its bug-report relay...");
     let _ = std::fs::remove_file(stop_relay_flag(root));
@@ -338,6 +356,29 @@ pub fn debug_logs(root: &Path, enable: bool) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_waits_for_the_previous_supervisor_and_relay_to_exit() {
+        for name in ["supervisor", "relay"] {
+            let d = tempfile::tempdir().unwrap();
+            let root = d.path().to_path_buf();
+            state::record(&root, name, std::process::id()).unwrap();
+            let waiting = wait_previous_shutdown(&root, Duration::from_millis(300), &|_| {});
+            assert!(matches!(waiting, Err(Error::Service(ErrorCode::OperationInProgress, _))), "{name}");
+
+            let record = state::dir(&root).join(format!("{name}.json"));
+            let exit = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(400));
+                std::fs::remove_file(record).unwrap();
+            });
+            let messages = std::cell::RefCell::new(Vec::new());
+            let started = Instant::now();
+            wait_previous_shutdown(&root, Duration::from_secs(20), &|m| messages.borrow_mut().push(m.to_string())).unwrap();
+            assert!(started.elapsed() >= Duration::from_millis(350), "{name}");
+            assert_eq!(messages.borrow().len(), 1, "{name}");
+            exit.join().unwrap();
+        }
+    }
 
     #[test]
     fn detailed_logging_rewrites_loggers_and_restores_the_original() {
