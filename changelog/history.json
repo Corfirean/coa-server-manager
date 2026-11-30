@@ -202,7 +202,9 @@
     "Corfirean/coa-server-manager:20261123-client-site-link.md",
     "Corfirean/coa-server-manager:20261124-settings-server-card-shows-update.md",
     "Corfirean/coa-server-manager:20261125-companions-reuse-offline-bots.md",
-    "Corfirean/coa-server-manager:20261125-custom-races-2-0-3-client.md"
+    "Corfirean/coa-server-manager:20261125-custom-races-2-0-3-client.md",
+    "Corfirean/coa-server-manager:20261129-custom-races-2-0-6-client.md",
+    "Corfirean/coa-server-manager:20261129-restart-waits-for-the-old-world.md"
   ],
   "releases": [
     {
@@ -1032,6 +1034,18 @@
       ],
       "commit": "d4c4b472c92142277035481a3007024932120805",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v0.9.17...v0.9.18"
+    },
+    {
+      "tag": "v0.9.19",
+      "version": "0.9.19",
+      "date": "2026-11-30",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v0.9.19",
+      "notes": [
+        "Custom Races installs the 2.0.6 client",
+        "Automatic restart after a crash waits for the old world to finish"
+      ],
+      "commit": "51327e216591658e5eae94958992fbb1d4c43930",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v0.9.18...v0.9.19"
     }
   ]
 }
