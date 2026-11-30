@@ -721,7 +721,9 @@
       "Heirlooms need a level 60 character on the account, and Fel Commutation insures all slots": "Для фамильных вещей нужен персонаж 60 уровня на учётной записи, а Fel Commutation страхует все слоты",
       "Upstream class, quest, dungeon and Worldforged fixes up to 29 November": "Исправления апстрима по 29 ноября: классы, задания, подземелья и Worldforged",
       "Classic Heroic and Mythic dungeons are level 60 again": "Классические героические и эпохальные подземелья снова 60 уровня",
-      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 и Custom Races 2.0.6"
+      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 и Custom Races 2.0.6",
+      "Updated Custom Races to 2.0.6": "Custom Races обновлены до 2.0.6",
+      "Updated SQUID Playerbots to 3.3.1": "SQUID Playerbots обновлён до 3.3.1"
     },
     "de": {
       "Restrict new characters by custom race without changing existing characters": "Neue Charaktere nach zusätzlichem Volk beschränken, ohne bestehende Charaktere zu ändern",
@@ -1102,7 +1104,9 @@
       "Heirlooms need a level 60 character on the account, and Fel Commutation insures all slots": "Erbstücke erfordern einen Charakter der Stufe 60 im Account, und Fel Commutation versichert alle Plätze",
       "Upstream class, quest, dungeon and Worldforged fixes up to 29 November": "Upstream-Korrekturen bis zum 29. November für Klassen, Quests, Dungeons und Worldforged",
       "Classic Heroic and Mythic dungeons are level 60 again": "Klassische heroische und mythische Dungeons sind wieder Stufe 60",
-      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 und Custom Races 2.0.6"
+      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 und Custom Races 2.0.6",
+      "Updated Custom Races to 2.0.6": "Custom Races auf 2.0.6 aktualisiert",
+      "Updated SQUID Playerbots to 3.3.1": "SQUID Playerbots auf 3.3.1 aktualisiert"
     },
     "fr": {
       "Restrict new characters by custom race without changing existing characters": "Restreignez les races supplémentaires des nouveaux personnages sans modifier les personnages existants",
@@ -1483,7 +1487,9 @@
       "Heirlooms need a level 60 character on the account, and Fel Commutation insures all slots": "Les objets d’héritage exigent un personnage de niveau 60 sur le compte, et Fel Commutation assure tous les emplacements",
       "Upstream class, quest, dungeon and Worldforged fixes up to 29 November": "Correctifs amont jusqu’au 29 novembre pour les classes, quêtes, donjons et Worldforged",
       "Classic Heroic and Mythic dungeons are level 60 again": "Les donjons Classic héroïques et mythiques sont de nouveau de niveau 60",
-      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 et Custom Races 2.0.6"
+      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 et Custom Races 2.0.6",
+      "Updated Custom Races to 2.0.6": "Custom Races mis à jour vers la version 2.0.6",
+      "Updated SQUID Playerbots to 3.3.1": "SQUID Playerbots mis à jour vers la version 3.3.1"
     },
     "es": {
       "Restrict new characters by custom race without changing existing characters": "Restringe las razas adicionales de personajes nuevos sin modificar los existentes",
@@ -1864,7 +1870,9 @@
       "Heirlooms need a level 60 character on the account, and Fel Commutation insures all slots": "Las reliquias requieren un personaje de nivel 60 en la cuenta, y Fel Commutation asegura todas las ranuras",
       "Upstream class, quest, dungeon and Worldforged fixes up to 29 November": "Correcciones del proyecto base hasta el 29 de noviembre para clases, misiones, mazmorras y Worldforged",
       "Classic Heroic and Mythic dungeons are level 60 again": "Las mazmorras Classic heroicas y míticas vuelven a ser de nivel 60",
-      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 y Custom Races 2.0.6"
+      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 y Custom Races 2.0.6",
+      "Updated Custom Races to 2.0.6": "Custom Races actualizado a la versión 2.0.6",
+      "Updated SQUID Playerbots to 3.3.1": "SQUID Playerbots actualizado a la versión 3.3.1"
     },
     "zh": {
       "Restrict new characters by custom race without changing existing characters": "限制新角色可选的自定义种族，不影响现有角色",
@@ -2245,7 +2253,9 @@
       "Heirlooms need a level 60 character on the account, and Fel Commutation insures all slots": "传家宝需要账号下有一个 60 级角色，Fel Commutation 默认为所有栏位投保",
       "Upstream class, quest, dungeon and Worldforged fixes up to 29 November": "同步上游截至 11 月 29 日的职业、任务、地下城和 Worldforged 修复",
       "Classic Heroic and Mythic dungeons are level 60 again": "经典旧世的英雄和史诗地下城恢复为 60 级",
-      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1、Dungeon Clear 3.3.0 与 Custom Races 2.0.6"
+      "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6": "SQUID Playerbots 3.3.1、Dungeon Clear 3.3.0 与 Custom Races 2.0.6",
+      "Updated Custom Races to 2.0.6": "Custom Races 已更新至 2.0.6",
+      "Updated SQUID Playerbots to 3.3.1": "SQUID Playerbots 已更新至 3.3.1"
     }
   }
 }

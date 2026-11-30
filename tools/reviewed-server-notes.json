@@ -7,8 +7,8 @@
     },
     "core": {
       "repository": "Corfirean/azerothcore-wotlk-coa",
-      "ref": "03ab4d92cca976df7d61c03bf47782dbd3c41409",
-      "sha": "03ab4d92cca976df7d61c03bf47782dbd3c41409"
+      "ref": "f74bf7990bf46b1764b8343ce6563f39e250c175",
+      "sha": "f74bf7990bf46b1764b8343ce6563f39e250c175"
     },
     "bots": {
       "repository": "Corfirean/mod-coa-playerbots",
@@ -19,6 +19,11 @@
       "repository": "Corfirean/mod-coa-content-scaling",
       "ref": "22fcfe25a729488ea9d6e58360eeff03b97745c0",
       "sha": "22fcfe25a729488ea9d6e58360eeff03b97745c0"
+    },
+    "manager": {
+      "repository": "Corfirean/coa-server-manager",
+      "ref": "484c4cad5a0152bc4a53c647385812ad70b1c1b2",
+      "sha": "484c4cad5a0152bc4a53c647385812ad70b1c1b2"
     },
     "races": {
       "repository": "ilusixn/CustomRacesCoa",
@@ -230,6 +235,42 @@
       "repository": "Corfirean/coa-server-build",
       "ref": "8cf0acbd19353df9d8fc91273fb268590296e411",
       "sha": "8cf0acbd19353df9d8fc91273fb268590296e411"
+    },
+    "dungeon-clear": {
+      "repository": "Zyth45/mod-dungeon-clear",
+      "sha": "373e974fe8a7ed662051209022d8d9f0ed99fc4c",
+      "patch": "patches/dungeon-clear-coa-validation.patch",
+      "patchSha256": "0cdf4a5cfc7d9c489c594a30994bc3c7ef594cc9237bc4fcd4ac770b0fae10b8",
+      "ref": "373e974fe8a7ed662051209022d8d9f0ed99fc4c"
+    },
+    "mod-pbc": {
+      "repository": "deseven/mod-pbc",
+      "sha": "b37a442a4c971480d4a96099f58323e400ba4ac8",
+      "patch": "patches/mod-pbc-coa-migration.patch",
+      "patchSha256": "8287cb8846080d2c48fbb4f3d8273af4089e13f27264ff76b94e487de15728b8",
+      "ref": "b37a442a4c971480d4a96099f58323e400ba4ac8"
+    },
+    "navigation": {
+      "repository": "Corfirean/azerothcore-wotlk-coa",
+      "ref": "8b44099f480af0b69c6dfc697e4d388e865e9ffc",
+      "sha": "8b44099f480af0b69c6dfc697e4d388e865e9ffc",
+      "sourceRelease": "navigation-20261012",
+      "manifestSha256": "7f28600735f115792e79a5e8d1c8d78a83a8f5ed14a090c6d87268e49c2bb683",
+      "archiveSha256": "aa1347a095f85af44b4f592270a0e9314954801fda4578f0147f847e32c24a60",
+      "assets": [
+        {
+          "name": "navigation.zip.001",
+          "size": 1500000000,
+          "sha256": "e3a93903fc8155ee0d92db399ec426769c360bef87c44c07beb7e21cfd892c18",
+          "url": "https://github.com/Corfirean/coa-server-build/releases/download/navigation-20261012/navigation.zip.001"
+        },
+        {
+          "name": "navigation.zip.002",
+          "size": 1377006470,
+          "sha256": "c1af26ba7f83676278613076c357c4da0a11cfa6ae1ff00003479057c4864471",
+          "url": "https://github.com/Corfirean/coa-server-build/releases/download/navigation-20261012/navigation.zip.002"
+        }
+      ]
     }
   },
   "notes": [
@@ -238,6 +279,9 @@
     "Heirlooms need a level 60 character on the account, and Fel Commutation insures all slots",
     "Upstream class, quest, dungeon and Worldforged fixes up to 29 November",
     "Classic Heroic and Mythic dungeons are level 60 again",
-    "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6"
+    "SQUID Playerbots 3.3.1, Dungeon Clear 3.3.0 and Custom Races 2.0.6",
+    "Updated Custom Races to 2.0.6",
+    "Updated SQUID Playerbots to 3.3.1",
+    "Updated the reviewed CoA upstream snapshot"
   ]
 }
