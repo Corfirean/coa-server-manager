@@ -533,6 +533,8 @@ export const api = {
   start: (id: string) => invoke<DriverOutcome>("start_server", { id }),
   forceStop: (id: string) => invoke<DriverOutcome>("force_stop_server", { id }),
   stop: (id: string) => invoke<DriverOutcome>("stop_server", { id }),
+  /** Stop the world servers and authserver; the database keeps running. */
+  stopWorld: (id: string) => invoke<DriverOutcome>("stop_world_server", { id }),
   settings: (id: string, scope: Scope) => invoke<SettingsView>("get_settings", { id, scope }),
   serverLoggingState: (id: string) => invoke<ServerLoggingView>("server_logging_state", { id }),
   serverLoggingPreset: (id: string, preset: "normal" | "errors" | "off") => invoke<void>("server_logging_preset", { id, preset }),

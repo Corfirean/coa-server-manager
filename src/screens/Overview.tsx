@@ -161,7 +161,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
   const alive = useRef(true);
 
   const run = useCallback(
-    async (kind: Exclude<Action, null>) => {
+    async (kind: Exclude<Action, null>, keepDatabase = false) => {
       setStopFailed(false);
       lifecycle.request(kind);
       if (kind !== "stopping") {
@@ -174,7 +174,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
       actionRef.current = kind;
       try {
         if (kind !== "starting") {
-          const out = await api.stop(server.id).catch(e => { setStopFailed(true); throw e; });
+          const out = await (keepDatabase ? api.stopWorld(server.id) : api.stop(server.id)).catch(e => { setStopFailed(true); throw e; });
           if (!out.ok) { setStopFailed(true); throw { human: out.human, technical: out.output }; }
         }
         if (kind !== "stopping") {
@@ -309,6 +309,8 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
   const all = [mysql, auth, world, ...(secondary_world ? [secondary_world] : []), ...(reborn_world ? [reborn_world] : [])];
   const running = all.every((s) => s.state === "running");
   const anyUp = all.some((s) => s.state !== "stopped");
+  // What Stop world leaves behind: a deliberate state, not a partial start.
+  const databaseOnly = mysql.state === "running" && all.every((s) => s === mysql || s.state === "stopped");
   const transitioning = action !== null || status.busy || realmBusy;
   const conflict = all.find((s) => s.conflict)?.conflict ?? null;
 
@@ -318,10 +320,12 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
       : t("status.starting")
     : running
       ? t("status.online")
-      : anyUp
-        ? t("status.attention")
-        : t("status.offline");
-  const tone = transitioning ? "text-warn" : running ? "text-ok" : anyUp ? "text-warn" : "text-muted";
+      : databaseOnly
+        ? t("status.databaseOnly")
+        : anyUp
+          ? t("status.attention")
+          : t("status.offline");
+  const tone = transitioning ? "text-warn" : running ? "text-ok" : anyUp && !databaseOnly ? "text-warn" : "text-muted";
 
   return (
     <div className="w-full max-w-4xl">
@@ -335,7 +339,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
           <div className={cn("flex items-center gap-3 text-3xl font-semibold", tone)} role="status" aria-live="polite">
             <span
               aria-hidden
-              className={cn("h-3 w-3 rounded-full", running && !transitioning ? "bg-ok" : transitioning || anyUp ? "bg-warn" : "bg-muted/50")}
+              className={cn("h-3 w-3 rounded-full", running && !transitioning ? "bg-ok" : transitioning || (anyUp && !databaseOnly) ? "bg-warn" : "bg-muted/50")}
             />
             {headline}
           </div>
@@ -381,7 +385,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
             </button>
           </div>
         )}
-        {!transitioning && !running && anyUp && (
+        {!transitioning && !running && anyUp && !databaseOnly && (
           <p className="mt-2 text-sm text-muted">
             {t("overview.reportHint")}{" "}
             <button onClick={onReport} className="cursor-pointer text-gold underline hover:text-ink">{t("overview.reportBtn")}</button>
@@ -431,6 +435,16 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
               {t("btn.restart")}
             </Button>
           )}
+          {running && (
+            <Button variant="ghost" size="sm" disabled={transitioning || upd.applying} title={t("btn.worldOnlyHint")} onClick={() => run("restarting", true)}>
+              {t("btn.restartWorld")}
+            </Button>
+          )}
+          {running && (
+            <Button variant="ghost" size="sm" disabled={transitioning} title={t("btn.worldOnlyHint")} onClick={() => run("stopping", true)}>
+              {t("btn.stopWorld")}
+            </Button>
+          )}
           {running && upd.available && (
             <Button variant="secondary" size="sm" disabled={transitioning || upd.applying} onClick={() => (needsDecision ? onOpenUpdates() : void runServerUpdate())}>
               {upd.applying && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
@@ -439,7 +453,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
           )}
           {anyUp && !running && (
             <Button variant="ghost" size="sm" disabled={transitioning} onClick={() => run("stopping")}>
-              {t("btn.stopSmall")}
+              {databaseOnly ? t("btn.stopDatabase") : t("btn.stopSmall")}
             </Button>
           )}
           <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-3">
@@ -478,7 +492,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
           )}
         </div>
         {anyUp && !running && !transitioning && (
-          <p className="mt-3 text-sm text-muted">{t("overview.partial")}</p>
+          <p className="mt-3 text-sm text-muted">{databaseOnly ? t("overview.databaseOnly") : t("overview.partial")}</p>
         )}
         {upd.available && upd.preview && (
           <div className="mt-4 rounded-md border border-gold/40 bg-gold/5 p-3 text-sm">
