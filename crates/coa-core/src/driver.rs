@@ -18,6 +18,8 @@ pub enum Verb {
     StartMysql,
     StartWorld,
     StopAll,
+    /// Stop the world servers and authserver; the database keeps running.
+    StopWorld,
 }
 
 impl Verb {
@@ -28,6 +30,7 @@ impl Verb {
             Verb::StartMysql => Action::StartMysql,
             Verb::StartWorld => Action::StartWorld,
             Verb::StopAll => Action::StopAll,
+            Verb::StopWorld => Action::StopWorld,
         }
     }
 }
@@ -153,7 +156,8 @@ fn run_inner_mode(
         prepare_headless_world(&root, verb)?;
         return crate::docker::run(&root, verb);
     }
-    if verb == Verb::StopAll && !force {
+    // Extra worlds use this folder's database and never stop it, so both stops end them first.
+    if matches!(verb, Verb::StopAll | Verb::StopWorld) && !force {
         crate::multiworld::stop(&root)?;
     }
     if verb == Verb::StartAll {

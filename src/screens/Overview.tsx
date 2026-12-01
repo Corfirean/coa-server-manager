@@ -161,7 +161,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
   const alive = useRef(true);
 
   const run = useCallback(
-    async (kind: Exclude<Action, null>) => {
+    async (kind: Exclude<Action, null>, keepDatabase = false) => {
       setStopFailed(false);
       lifecycle.request(kind);
       if (kind !== "stopping") {
@@ -174,7 +174,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
       actionRef.current = kind;
       try {
         if (kind !== "starting") {
-          const out = await api.stop(server.id).catch(e => { setStopFailed(true); throw e; });
+          const out = await (keepDatabase ? api.stopWorld(server.id) : api.stop(server.id)).catch(e => { setStopFailed(true); throw e; });
           if (!out.ok) { setStopFailed(true); throw { human: out.human, technical: out.output }; }
         }
         if (kind !== "stopping") {
@@ -429,6 +429,16 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
           {running && (
             <Button variant="ghost" size="sm" disabled={transitioning || upd.applying} onClick={() => run("restarting")}>
               {t("btn.restart")}
+            </Button>
+          )}
+          {running && (
+            <Button variant="ghost" size="sm" disabled={transitioning || upd.applying} title={t("btn.worldOnlyHint")} onClick={() => run("restarting", true)}>
+              {t("btn.restartWorld")}
+            </Button>
+          )}
+          {running && (
+            <Button variant="ghost" size="sm" disabled={transitioning} title={t("btn.worldOnlyHint")} onClick={() => run("stopping", true)}>
+              {t("btn.stopWorld")}
             </Button>
           )}
           {running && upd.available && (
