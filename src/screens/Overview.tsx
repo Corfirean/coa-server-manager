@@ -94,6 +94,7 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
   const [action, setAction] = useState<Action>(null);
   const [realmBusy, setRealmBusy] = useState(false);
   const [stopFailed, setStopFailed] = useState(false);
+  const [hookWarnings, setHookWarnings] = useState<string[]>([]);
   const [confirmForce, setConfirmForce] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [showDetails, setShowDetails] = useState(false);
@@ -169,19 +170,23 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
         setCrashRestartNotice(null);
       }
       setFailure(null);
+      setHookWarnings([]);
       setShowDetails(false);
       setAction(kind);
       actionRef.current = kind;
       try {
         if (kind !== "starting") {
           const out = await api.stop(server.id).catch(e => { setStopFailed(true); throw e; });
-          if (!out.ok) { setStopFailed(true); throw { human: out.human, technical: out.output }; }
+          // A "before stop" hook that cancels the stop is not a stuck server: no Force stop offer.
+          if (!out.ok) { if (out.code !== "hook_failed") setStopFailed(true); throw { human: out.human, technical: out.output }; }
+          if (out.hook_warning) setHookWarnings(w => [...w, out.hook_warning!]);
         }
         if (kind !== "stopping") {
           setAction("starting");
           actionRef.current = "starting";
           const out = await api.start(server.id);
           if (!out.ok) throw { human: out.human, technical: out.output };
+          if (out.hook_warning) setHookWarnings(w => [...w, out.hook_warning!]);
         }
       } catch (e) {
         const ui = asUiError(e);
@@ -552,6 +557,19 @@ export function Overview({ server, companions = true, onForget, onOpenUpdates, o
           <p className="mt-1 text-sm text-muted">
             {t("overview.portText", { port: conflict.port, exe: conflict.exe ? ` (${conflict.exe})` : "" })}
           </p>
+        </Card>
+      )}
+
+      {hookWarnings.length > 0 && (
+        <Card className="mt-4 border-warn/40 p-4" role="status">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-medium text-warn">{t("hooks.afterFailedTitle")}</p>
+              <p className="mt-1 text-sm text-muted">{t("hooks.afterFailedText")}</p>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => setHookWarnings([])}>{t("hooks.dismiss")}</Button>
+          </div>
+          <pre className="mt-3 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs text-muted">{hookWarnings.join("\n\n")}</pre>
         </Card>
       )}
 
