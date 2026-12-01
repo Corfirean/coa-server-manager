@@ -178,6 +178,7 @@ fn run_inner_mode(
     }
     has_launcher_settings(&root)?;
     prepare_headless_world(&root, verb)?;
+    // StopWorld leaves MySQL alone, so it needs no MySQL record to shut down.
     if matches!(verb, Verb::StopAll | Verb::StartMysql | Verb::StartAll) {
         recover_mysql_launcher_state(&root, verb != Verb::StopAll)?;
     }
