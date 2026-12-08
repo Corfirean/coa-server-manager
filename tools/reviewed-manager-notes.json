@@ -1,7 +1,6 @@
 {
-  "version": "0.9.19",
+  "version": "0.9.20",
   "notes": [
-    "Custom Races installs the 2.0.6 client",
-    "Automatic restart after a crash waits for the old world to finish"
+    "The game client link points to the new community site address, coa-core.org"
   ]
 }
