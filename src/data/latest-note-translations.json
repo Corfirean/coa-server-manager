@@ -1,6 +1,7 @@
 {
   "manager": {
     "ru": {
+      "The game client link points to the new community site address, coa-core.org": "Ссылка на клиент игры ведёт на новый адрес сайта сообщества, coa-core.org",
       "Choose Parallel or Global level scaling in module settings": "Выбирайте параллельное или глобальное масштабирование уровней в настройках модуля",
       "Report Content Scaling problems directly to its repository": "Отправляйте отчёты о проблемах Content Scaling прямо в его репозиторий",
       "Send custom race problem reports directly to their maintainer": "Отправляйте отчёты о проблемах дополнительных рас напрямую их разработчику",
@@ -69,6 +70,7 @@
       "Automatic restart after a crash waits for the old world to finish": "Автоперезапуск после падения дожидается завершения старого мира"
     },
     "de": {
+      "The game client link points to the new community site address, coa-core.org": "Der Link zum Spielclient führt jetzt zur neuen Adresse der Community-Website, coa-core.org",
       "Choose Parallel or Global level scaling in module settings": "Parallele oder globale Levelskalierung in den Moduleinstellungen wählen",
       "Report Content Scaling problems directly to its repository": "Probleme mit Content Scaling direkt in dessen Repository melden",
       "Send custom race problem reports directly to their maintainer": "Probleme mit zusätzlichen Völkern direkt an deren Entwickler melden",
@@ -137,6 +139,7 @@
       "Automatic restart after a crash waits for the old world to finish": "Der automatische Neustart nach einem Absturz wartet, bis die alte Welt beendet ist"
     },
     "fr": {
+      "The game client link points to the new community site address, coa-core.org": "Le lien vers le client du jeu mène à la nouvelle adresse du site de la communauté, coa-core.org",
       "Choose Parallel or Global level scaling in module settings": "Choisissez une progression parallèle ou globale des niveaux dans les paramètres du module",
       "Report Content Scaling problems directly to its repository": "Signalez les problèmes de Content Scaling directement dans son dépôt",
       "Send custom race problem reports directly to their maintainer": "Envoyez les signalements concernant les races supplémentaires directement à leur développeur",
@@ -205,6 +208,7 @@
       "Automatic restart after a crash waits for the old world to finish": "Le redémarrage automatique après un plantage attend la fin de l’ancien monde"
     },
     "es": {
+      "The game client link points to the new community site address, coa-core.org": "El enlace al cliente del juego apunta a la nueva dirección del sitio de la comunidad, coa-core.org",
       "Choose Parallel or Global level scaling in module settings": "Elige escalado de nivel paralelo o global en los ajustes del módulo",
       "Report Content Scaling problems directly to its repository": "Informa de problemas de Content Scaling directamente en su repositorio",
       "Send custom race problem reports directly to their maintainer": "Envía los informes sobre razas adicionales directamente a su desarrollador",
@@ -273,6 +277,7 @@
       "Automatic restart after a crash waits for the old world to finish": "El reinicio automático tras un fallo espera a que termine el mundo anterior"
     },
     "zh": {
+      "The game client link points to the new community site address, coa-core.org": "游戏客户端链接现指向社区网站的新地址 coa-core.org",
       "Choose Parallel or Global level scaling in module settings": "在模块设置中选择并行或全局等级缩放",
       "Report Content Scaling problems directly to its repository": "直接向 Content Scaling 仓库报告问题",
       "Send custom race problem reports directly to their maintainer": "将自定义种族问题直接报告给其维护者",
