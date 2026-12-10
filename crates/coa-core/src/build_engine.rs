@@ -1616,6 +1616,8 @@ mod tests {
         assert!(cmake.join("CoAPluginSDKConfig.cmake").is_file());
     }
 
+    /// The Win32 MAX_PATH limit ninja runs into; Linux paths have no such limit.
+    #[cfg(windows)]
     #[test]
     fn ninja_path_length_counts_the_walk_up_from_the_build_dir() {
         let build = Path::new("C:/Users/u/AppData/Local/Temp/st/build");

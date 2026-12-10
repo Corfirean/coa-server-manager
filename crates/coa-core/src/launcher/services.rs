@@ -66,7 +66,7 @@ pub fn port_block(port: u16, wait: Duration, progress: Progress) -> std::result:
         }
         match sys::exclusive_bind(port) {
             Ok(()) => return Ok(()),
-            Err(code) if code == 10013 || code == 10048 => {
+            Err(code) if code == sys::ACCESS_DENIED || code == sys::ADDR_IN_USE => {
                 let ranges = reserved.get_or_insert_with(sys::excluded_ranges);
                 if let Some((start, end)) = ranges.iter().copied().find(|(s, e)| (*s..=*e).contains(&port)) {
                     return Err(PortBlock::Reserved(start, end));
@@ -100,7 +100,7 @@ fn port_error(port: u16, block: PortBlock) -> Error {
                 "Port {port} is reserved by Windows (excluded range {start}-{end}; Hyper-V, WSL and Docker reserve such ranges). Choose another port in Settings/repack.json, or restart the Windows NAT service as administrator (net stop winnat, then net start winnat)."
             ),
         ),
-        PortBlock::Unavailable(code) if code == 10013 || code == 10048 => Error::Invalid(format!(
+        PortBlock::Unavailable(code) if code == sys::ACCESS_DENIED || code == sys::ADDR_IN_USE => Error::Invalid(format!(
             "Port {port} remains unavailable after 30 seconds (Windows bind error {code}). No process was stopped. Retry after the previous database shutdown has finished, or check the Windows port reservation."
         )),
         PortBlock::Unavailable(code) => Error::Invalid(format!("Port {port} cannot be checked (Windows error {code}).")),
@@ -505,6 +505,9 @@ mod sys {
 
     pub const LISTEN: u32 = 2;
     pub const ESTABLISHED: u32 = 5;
+    /// WSAEADDRINUSE and WSAEACCES: a port someone holds, or one Windows refuses (excluded ranges, TIME_WAIT).
+    pub const ADDR_IN_USE: i32 = 10048;
+    pub const ACCESS_DENIED: i32 = 10013;
 
     pub struct TcpRow {
         pub state: u32,
@@ -646,12 +649,25 @@ mod sys {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Linux
+// ---------------------------------------------------------------------------------------------------------------
+
 #[cfg(not(windows))]
 mod sys {
     use crate::error::{Error, Result};
-    use crate::process::ProcessIdentity;
-    pub const LISTEN: u32 = 2;
-    pub const ESTABLISHED: u32 = 5;
+    use crate::process::{tcp_table, NetRow, ProcessIdentity, TCP_ESTABLISHED, TCP_LISTEN};
+    use std::net::IpAddr;
+    use std::time::{Duration, Instant};
+
+    pub const LISTEN: u32 = TCP_LISTEN as u32;
+    pub const ESTABLISHED: u32 = TCP_ESTABLISHED as u32;
+    /// The errors of a bind to a port someone holds, or one the system refuses.
+    pub const ADDR_IN_USE: i32 = libc::EADDRINUSE;
+    pub const ACCESS_DENIED: i32 = libc::EACCES;
+    /// Time a process gets to end after SIGTERM before it is killed.
+    const GRACE: Duration = Duration::from_secs(10);
+
     pub struct TcpRow {
         pub state: u32,
         pub local_port: u16,
@@ -659,20 +675,71 @@ mod sys {
         pub remote_loopback: bool,
         pub pid: u32,
     }
+
+    fn rows(v6: bool) -> Vec<TcpRow> {
+        tcp_table(v6)
+            .into_iter()
+            .map(|r: NetRow| TcpRow {
+                state: r.state as u32,
+                local_port: r.local_port,
+                remote_port: r.remote_port,
+                remote_loopback: match r.remote {
+                    IpAddr::V4(a) => a.octets() == [127, 0, 0, 1],
+                    IpAddr::V6(a) => a.to_ipv4_mapped().is_some_and(|m| m.octets() == [127, 0, 0, 1]),
+                },
+                pid: r.pid,
+            })
+            .collect()
+    }
+
     pub fn tcp_rows_v4() -> Vec<TcpRow> {
-        Vec::new()
+        rows(false)
     }
+
     pub fn tcp_rows_v6() -> Vec<TcpRow> {
-        Vec::new()
+        rows(true)
     }
-    pub fn exclusive_bind(_: u16) -> std::result::Result<(), i32> {
-        Ok(())
+
+    /// Bind 0.0.0.0:port the way a server does (`SO_REUSEADDR`, which Linux still refuses while anyone listens on
+    /// the port) and release it. Err carries the errno.
+    pub fn exclusive_bind(port: u16) -> std::result::Result<(), i32> {
+        use socket2::{Domain, Socket, Type};
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, None).map_err(|e| e.raw_os_error().unwrap_or(-1))?;
+        socket.set_reuse_address(true).map_err(|e| e.raw_os_error().unwrap_or(-1))?;
+        let addr: std::net::SocketAddr = ([0, 0, 0, 0], port).into();
+        socket.bind(&addr.into()).map_err(|e| e.raw_os_error().unwrap_or(-1))
     }
+
+    /// Linux has no excluded port ranges.
     pub fn excluded_ranges() -> Vec<(u16, u16)> {
         Vec::new()
     }
-    pub fn terminate(_: &ProcessIdentity) -> Result<()> {
-        Err(Error::Invalid("not supported".into()))
+
+    fn signal(record: &ProcessIdentity, sig: i32) -> bool {
+        // Checked right before each signal, so a reused PID never receives one.
+        crate::process::is_alive(record) && unsafe { libc::kill(record.pid as libc::pid_t, sig) } == 0
+    }
+
+    /// SIGTERM, then SIGKILL when the process is still the recorded one after [`GRACE`].
+    pub fn terminate(record: &ProcessIdentity) -> Result<()> {
+        if !signal(record, libc::SIGTERM) {
+            if !crate::process::is_alive(record) {
+                return Ok(());
+            }
+            return Err(Error::Invalid("Unable to stop the repack process.".into()));
+        }
+        let until = Instant::now() + GRACE;
+        while Instant::now() < until {
+            if !crate::process::is_alive(record) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if signal(record, libc::SIGKILL) || !crate::process::is_alive(record) {
+            Ok(())
+        } else {
+            Err(Error::Invalid("The process changed while stopping it.".into()))
+        }
     }
 }
 

@@ -148,11 +148,18 @@ mod sys {
 
 #[cfg(not(windows))]
 mod sys {
+    use fs4::fs_std::FileExt;
     use std::fs::File;
-    pub fn try_lock(_: &File) -> std::io::Result<bool> {
-        Ok(true)
+
+    /// `flock(LOCK_EX | LOCK_NB)` on the whole file. Non-blocking; a second open of the same file, even in this
+    /// process, is refused while the first holds it.
+    pub fn try_lock(file: &File) -> std::io::Result<bool> {
+        FileExt::try_lock_exclusive(file)
     }
-    pub fn unlock(_: &File) {}
+
+    pub fn unlock(file: &File) {
+        let _ = FileExt::unlock(file);
+    }
 }
 
 #[cfg(test)]
@@ -186,11 +193,9 @@ mod tests {
         assert_eq!(owner["action"], "start-all");
         let said = std::sync::Mutex::new(Vec::new());
         let second = ControlLock::acquire(d.path(), "stop-all", Duration::from_millis(600), &|m| said.lock().unwrap().push(m.to_string()));
-        if cfg!(windows) {
-            let err = second.err().expect("the second action waits and gives up").to_string();
-            assert!(err.contains("Another start/stop action is in progress") && err.contains("start-all"), "{err}");
-            assert_eq!(said.lock().unwrap().len(), 1);
-        }
+        let err = second.err().expect("the second action waits and gives up").to_string();
+        assert!(err.contains("Another start/stop action is in progress") && err.contains("start-all"), "{err}");
+        assert_eq!(said.lock().unwrap().len(), 1);
         drop(first);
         assert!(!dir(d.path()).join("control-owner.json").exists());
         ControlLock::acquire(d.path(), "stop-all", Duration::from_secs(1), &|_| {}).unwrap();
