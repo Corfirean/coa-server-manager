@@ -100,6 +100,21 @@ export interface DriverOutcome {
   output: string;
 }
 
+/** A start or stop from the Manager's buttons, with the server's hooks around it. */
+export interface HookedOutcome extends DriverOutcome {
+  /** An "after" hook failed. The start or stop itself worked. */
+  hook_warning: string | null;
+}
+
+/** One command per point; an empty string means no hook. Set only on this computer. */
+export interface ServerHooks {
+  beforeStart: string;
+  afterStart: string;
+  beforeStop: string;
+  afterStop: string;
+  timeoutSecs: number;
+}
+
 export interface DashboardStatus {
   installed: boolean;
   tag: string | null;
@@ -530,9 +545,11 @@ export const api = {
   list: () => invoke<ServerSummary[]>("list_servers"),
   forget: (id: string) => invoke<void>("forget_server", { id }),
   status: (id: string) => invoke<StatusView>("server_status", { id }),
-  start: (id: string) => invoke<DriverOutcome>("start_server", { id }),
+  start: (id: string) => invoke<HookedOutcome>("start_server", { id }),
   forceStop: (id: string) => invoke<DriverOutcome>("force_stop_server", { id }),
-  stop: (id: string) => invoke<DriverOutcome>("stop_server", { id }),
+  stop: (id: string) => invoke<HookedOutcome>("stop_server", { id }),
+  hooks: (id: string) => invoke<ServerHooks>("server_hooks", { id }),
+  hooksSave: (id: string, hooks: ServerHooks) => invoke<ServerHooks>("server_hooks_save", { id, hooks }),
   settings: (id: string, scope: Scope) => invoke<SettingsView>("get_settings", { id, scope }),
   serverLoggingState: (id: string) => invoke<ServerLoggingView>("server_logging_state", { id }),
   serverLoggingPreset: (id: string, preset: "normal" | "errors" | "off") => invoke<void>("server_logging_preset", { id, preset }),

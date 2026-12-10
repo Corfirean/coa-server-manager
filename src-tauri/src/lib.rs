@@ -540,7 +540,43 @@ fn list_servers(state: State<'_, AppState>) -> std::result::Result<Vec<ServerSum
 #[tauri::command]
 fn forget_server(state: State<'_, AppState>, id: String) -> std::result::Result<(), UiError> {
     // Removes only the registry entry; no files are deleted.
-    Ok(state.registry.unregister(&id)?)
+    state.registry.unregister(&id)?;
+    // Hooks belong to this Manager's entry for the server: a server added again starts without them.
+    if let Err(e) = hook_store().remove(&id) {
+        tracing::warn!("hooks of the forgotten server were not removed: {e}");
+    }
+    Ok(())
+}
+
+/// Hooks live in the Manager's data folder only, never in the server folder, a profile or a download.
+fn hook_store() -> coa_core::hooks::HookStore {
+    coa_core::hooks::HookStore::at(data_dir().join("hooks.json"))
+}
+
+/// A start or stop from the Manager's own buttons, with this server's hooks around it.
+fn run_hooked(id: &str, root: &Path, verb: Verb) -> Result<coa_core::hooks::HookedOutcome> {
+    let hooks = hook_store().get(id);
+    coa_core::hooks::around(&hooks, root, verb, || driver::run(root, verb))
+}
+
+#[tauri::command]
+async fn server_hooks(
+    state: State<'_, AppState>,
+    id: String,
+) -> std::result::Result<coa_core::hooks::Hooks, UiError> {
+    path_of(&state, &id)?;
+    blocking(move || Ok(hook_store().get(&id))).await
+}
+
+#[tauri::command]
+async fn server_hooks_save(
+    state: State<'_, AppState>,
+    id: String,
+    hooks: coa_core::hooks::Hooks,
+) -> std::result::Result<coa_core::hooks::Hooks, UiError> {
+    path_of(&state, &id)?;
+    let _guard = BusyGuard::acquire(&state, &id)?;
+    blocking(move || hook_store().set(&id, hooks)).await
 }
 
 #[tauri::command]
@@ -572,7 +608,7 @@ async fn run_verb(
     state: &AppState,
     id: String,
     verb: Verb,
-) -> std::result::Result<DriverOutcome, UiError> {
+) -> std::result::Result<coa_core::hooks::HookedOutcome, UiError> {
     let root = path_of(state, &id)?;
     if !state
         .busy
@@ -580,15 +616,20 @@ async fn run_verb(
         .map_err(|_| Error::Invalid("state poisoned".into()))?
         .insert(id.clone())
     {
-        return Ok(DriverOutcome {
-            ok: false,
-            exit_code: None,
-            code: Some(coa_core::ErrorCode::OperationInProgress),
-            human: Some(coa_core::ErrorCode::OperationInProgress.human()),
-            output: String::new(),
+        return Ok(coa_core::hooks::HookedOutcome {
+            outcome: DriverOutcome {
+                ok: false,
+                exit_code: None,
+                code: Some(coa_core::ErrorCode::OperationInProgress),
+                human: Some(coa_core::ErrorCode::OperationInProgress.human()),
+                output: String::new(),
+            },
+            hook_warning: None,
         });
     }
-    let result = tauri::async_runtime::spawn_blocking(move || driver::run(&root, verb)).await;
+    let hook_id = id.clone();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || run_hooked(&hook_id, &root, verb)).await;
     if let Ok(mut b) = state.busy.lock() {
         b.remove(&id);
     }
@@ -686,7 +727,7 @@ async fn top_up_startup_fleet(
 async fn start_server(
     state: State<'_, AppState>,
     id: String,
-) -> std::result::Result<DriverOutcome, UiError> {
+) -> std::result::Result<coa_core::hooks::HookedOutcome, UiError> {
     let _guard = BusyGuard::acquire(&state, &id)?;
     // Servers installed before module configs were created automatically get them now (missing files only). Imported
     // servers only get the module files they lack (see below); nothing they have is changed.
@@ -709,8 +750,9 @@ async fn start_server(
         .await;
     }
     let root = path_of(&state, &id)?;
-    let out = blocking(move || driver::run(&root, Verb::StartAll)).await?;
-    if out.ok {
+    let hook_id = id.clone();
+    let out = blocking(move || run_hooked(&hook_id, &root, Verb::StartAll)).await?;
+    if out.outcome.ok {
         if let Ok(root) = path_of(&state, &id) {
             // Companions requested while the server was stopped are reconciled and created now per realm.
             let r = root.clone();
@@ -773,7 +815,7 @@ async fn force_stop_server(
 async fn stop_server(
     state: State<'_, AppState>,
     id: String,
-) -> std::result::Result<DriverOutcome, UiError> {
+) -> std::result::Result<coa_core::hooks::HookedOutcome, UiError> {
     run_verb(&state, id, Verb::StopAll).await
 }
 
@@ -1332,8 +1374,15 @@ async fn realm_select(
     let root = path_of(&state, &id)?;
     let _guard = BusyGuard::acquire(&state, &id)?;
     let result = blocking(move || {
+        let hooked = |verb| -> Result<DriverOutcome> {
+            let out = run_hooked(&id, &root, verb)?;
+            if let Some(warning) = &out.hook_warning {
+                tracing::warn!("{warning}");
+            }
+            Ok(out.outcome)
+        };
         if restart {
-            let out = driver::run(&root, Verb::StopAll)?;
+            let out = hooked(Verb::StopAll)?;
             if !out.ok {
                 return Err(Error::Invalid(out.output));
             }
@@ -1348,7 +1397,7 @@ async fn realm_select(
             )?;
         }
         if restart {
-            let out = driver::run(&root, Verb::StartAll)?;
+            let out = hooked(Verb::StartAll)?;
             if !out.ok {
                 return Err(Error::Invalid(format!(
                     "Realm selected, but startup failed: {}",
@@ -3208,6 +3257,8 @@ pub fn run() {
             server_logging_preset,
             server_logging_settings_save,
             server_logs_clean,
+            server_hooks,
+            server_hooks_save,
             release_history,
             default_install_dir,
             game_data_folder,

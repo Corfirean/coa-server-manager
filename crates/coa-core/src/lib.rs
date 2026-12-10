@@ -35,6 +35,7 @@ pub mod friends;
 pub mod fsx;
 pub mod glue_config;
 pub mod health;
+pub mod hooks;
 pub mod install;
 pub mod layout;
 pub mod launcher;
