@@ -1243,12 +1243,12 @@ endif()
 set "VSLANG=1033"
 chcp 65001 > nul
 call "{vcvars64}"{vcvars_ver} > nul 2>&1
-if errorlevel 1 exit /b 101
+if %errorlevel% neq 0 exit /b 101
 set "PATH={ninja_dir};%PATH%"
 "{cmake}" -G Ninja -S "{staging_dir}" -B "{build_dir}" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCoAPluginSDK_DIR="{sdk_dir}"{launcher_arg}
-if errorlevel 1 exit /b 102
+if %errorlevel% neq 0 exit /b 102
 "{cmake}" --build "{build_dir}" -- -j{jobs}
-if errorlevel 1 exit /b 103
+if %errorlevel% neq 0 exit /b 103
 "#, jobs = build_jobs(), vcvars64 = vcvars64, vcvars_ver = vcvars_ver, ninja_dir = ninja_dir, cmake = cmake, staging_dir = clean_path(&staging_dir), build_dir = clean_path(&build_output_dir), sdk_dir = clean_path(Path::new(&sdk_dir)), launcher_arg = launcher_arg);
 
     fs::write(&runner_bat, &runner_content)?;
@@ -1289,12 +1289,12 @@ if errorlevel 1 exit /b 103
     // The full log stays next to the build, so a failure can always be read afterwards.
     let _ = fs::write(&log_path, all_logs.join("
 "));
+    let expected_dll_path = build_output_dir.join(format!("{}.dll", safe_target_name));
     let mut errors = parse_msvc_errors(&all_logs);
-    if exit_code != 0 && errors.is_empty() {
+    if (exit_code != 0 || !expected_dll_path.is_file()) && errors.is_empty() {
         errors.push(unparsed_failure(exit_code, &all_logs, &log_path));
     }
 
-    let expected_dll_path = build_output_dir.join(format!("{}.dll", safe_target_name));
     if exit_code != 0 || !expected_dll_path.is_file() {
         let duration = start_time.elapsed().as_secs_f64();
         emit_progress("FAILED", 100, "Compilation or linking failed.", None);
