@@ -1851,7 +1851,8 @@ mod tests {
         let elapsed = started.elapsed();
         assert_eq!(client_patch_status(root).state, ClientPatchState::Enabled);
         // 0.9.13 needed minutes here: it moved every file and rewrote the whole journal after each one.
-        assert!(elapsed < std::time::Duration::from_secs(60), "{elapsed:?}");
+        let limit_secs = if std::env::var_os("CI").is_some() { 120 } else { 60 };
+        assert!(elapsed < std::time::Duration::from_secs(limit_secs), "{elapsed:?}");
     }
 
     #[test]

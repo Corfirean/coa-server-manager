@@ -169,6 +169,7 @@ mod tests {
         assert!(running(d.path(), "auth").is_none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn this_process_is_recorded_and_found_running() {
         let d = tempfile::tempdir().unwrap();

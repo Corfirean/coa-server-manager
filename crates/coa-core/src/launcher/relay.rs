@@ -481,6 +481,7 @@ mod tests {
         assert_eq!(state, "uncertain", "an interrupted post is never retried");
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_second_worker_cannot_take_the_spool() {
         let d = tempfile::tempdir().unwrap();

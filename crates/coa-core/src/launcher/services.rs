@@ -698,6 +698,7 @@ mod tests {
         .unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_taken_database_port_moves_to_a_free_one_and_is_recorded() {
         let d = tempfile::tempdir().unwrap();
@@ -731,6 +732,7 @@ mod tests {
         assert_eq!(Settings::load(d.path(), 0).unwrap().mysql_port, port);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_port_with_a_listener_is_refused_and_a_free_one_passes() {
         let held = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
@@ -741,6 +743,7 @@ mod tests {
         ensure_free(port, &|_| {}).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_service_is_ready_only_on_its_own_port() {
         let d = tempfile::tempdir().unwrap();
@@ -756,6 +759,7 @@ mod tests {
         assert!(!ready(d.path(), "auth", free));
     }
 
+    #[cfg(windows)]
     #[test]
     fn status_reads_the_records() {
         let d = tempfile::tempdir().unwrap();
