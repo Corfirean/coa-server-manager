@@ -91,11 +91,28 @@ fn bring_up_to_date(
         reuse_stored(realm_root, id, &sha).map_err(|e| e.to_string())?;
         return Ok(ModuleRebuild::Reused { id: id.to_string() });
     }
-    let recipe = build_engine::read_build_recipe(realm_root, id)
-        .ok_or("the manager does not know which sources this module was built from; install it again")?;
-    if !recipe.source_dir.is_dir() || recipe.bundled.iter().any(|b| !b.is_dir()) {
+    if let Some(res) = try_install_prebuilt(realm_root, id, host, None, true) {
+        res?;
+        return Ok(ModuleRebuild::Reused { id: id.to_string() });
+    }
+    let recipe = build_engine::read_build_recipe(realm_root, id);
+    let has_local_sources = recipe.as_ref().is_some_and(|r| {
+        !r.source_dir.as_os_str().is_empty()
+            && r.source_dir.is_dir()
+            && r.bundled.iter().all(|b| b.is_dir())
+    });
+    if !has_local_sources {
+        if let Some(rec) = recommended(realm_root).and_then(|r| r.modules.into_iter().find(|m| m.id == id)) {
+            let started = std::time::Instant::now();
+            install_module_sources(realm_root, &rec, true)?;
+            return Ok(ModuleRebuild::Rebuilt { id: id.to_string(), seconds: started.elapsed().as_secs() });
+        }
+        if recipe.is_none() {
+            return Err("the manager does not know which sources this module was built from; install it again".into());
+        }
         return Err("the module's sources are no longer on this PC; install it again".into());
     }
+    let recipe = recipe.unwrap();
     let started = std::time::Instant::now();
     let built = build_engine::build_module_with_bundle(&recipe.source_dir, &recipe.bundled, realm_root, None, None)
         .map_err(|e| e.to_string())?;
@@ -329,6 +346,15 @@ pub fn update_to_recommended(realm_root: &Path, id: &str) -> std::result::Result
     if !plugins::load_registry(realm_root).map_err(|e| e.to_string())?.plugins.contains_key(id) {
         return Err(format!("'{id}' is not installed"));
     }
+    if let Some(host) = crate::provenance::realm_host_fingerprint(realm_root) {
+        if let Some(res) = try_install_prebuilt(realm_root, &m.id, &host, Some(&m.commit), true) {
+            res?;
+            let mut handled = load_handled(realm_root);
+            handled.insert(m.id.clone(), m.commit.clone());
+            save_handled(realm_root, &handled);
+            return Ok(m.commit.clone());
+        }
+    }
     install_module_sources(realm_root, m, true)?;
     let mut handled = load_handled(realm_root);
     handled.insert(m.id.clone(), m.commit.clone());
@@ -337,7 +363,118 @@ pub fn update_to_recommended(realm_root: &Path, id: &str) -> std::result::Result
 }
 
 fn install_one(realm_root: &Path, m: &RecommendedModule) -> std::result::Result<(), String> {
+    if let Some(host) = crate::provenance::realm_host_fingerprint(realm_root) {
+        if let Some(res) = try_install_prebuilt(realm_root, &m.id, &host, Some(&m.commit), false) {
+            return res;
+        }
+    }
     install_module_sources(realm_root, m, false)
+}
+
+fn commits_match(have: &str, want: &str) -> bool {
+    !have.is_empty() && !want.is_empty() && (have.starts_with(want) || want.starts_with(have))
+}
+
+/// Installs or updates a plugin from CI-built binaries under `Core/prebuilt-plugins/<id>/` when present,
+/// uncorrupted, matching `host`, and (if requested) matching `expected_commit`. Returns `None` to fall back
+/// cleanly to local source compilation if no suitable prebuilt package exists.
+fn try_install_prebuilt(
+    realm_root: &Path,
+    id: &str,
+    host: &str,
+    expected_commit: Option<&str>,
+    update: bool,
+) -> Option<std::result::Result<(), String>> {
+    let dir = plugins::prebuilt_dir(realm_root).join(id);
+    if !dir.is_dir() {
+        return None;
+    }
+    let dll_path = dir.join(format!("{id}.dll"));
+    let json_path = dir.join("plugin.json");
+    if !dll_path.is_file() || !json_path.is_file() {
+        return None;
+    }
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(&json_path).ok()?).ok()?;
+    if manifest.get("id").and_then(|v| v.as_str()) != Some(id) {
+        return None;
+    }
+    if crate::provenance::file_abi_fingerprint(&dll_path).as_deref() != Some(host) {
+        return None;
+    }
+    let dll_bytes = fs::read(&dll_path).ok()?;
+    let sha256 = plugins::sha256_digest(&dll_bytes);
+    if manifest.get("dll_sha256").and_then(|v| v.as_str()) != Some(sha256.as_str()) {
+        return None;
+    }
+    let source_commit = manifest
+        .get("source_commit")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    if let Some(want) = expected_commit {
+        let have = source_commit.as_deref()?;
+        if !commits_match(have, want) {
+            return None;
+        }
+    }
+
+    let mut conf_paths: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        let mut dists: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dist")))
+            .collect();
+        dists.sort();
+        for p in dists {
+            if let (Some(name), Ok(bytes)) = (p.file_name().map(|n| n.to_string_lossy().into_owned()), fs::read(&p)) {
+                conf_paths.push((name, bytes));
+            }
+        }
+    }
+
+    let name = manifest
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(id)
+        .to_string();
+    let version = manifest
+        .get("version")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("1.0.0")
+        .to_string();
+
+    let meta = plugins::PluginMetadata {
+        id: id.to_string(),
+        name,
+        version,
+        description: BTreeMap::new(),
+        sha256,
+        required: false,
+        deps: vec![],
+        conf_files: conf_paths.iter().map(|(n, _)| n.clone()).collect(),
+        enable_key: None,
+        status: Some("release".into()),
+        icon: None,
+    };
+
+    let confs: Vec<(String, &[u8])> = conf_paths.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
+    let apply = if update {
+        plugins::update(realm_root, meta, &dll_bytes, None, &confs)
+    } else {
+        plugins::install(realm_root, meta, &dll_bytes, None, &confs, true)
+    };
+    if let Err(e) = apply {
+        return Some(Err(e.to_string()));
+    }
+    if plugins::installed_plugin_fingerprint(realm_root, id).as_deref() != Some(host) {
+        return Some(Err("the prebuilt module does not match the installed core".into()));
+    }
+    if let Err(e) = build_engine::record_prebuilt_commit(realm_root, id, source_commit) {
+        return Some(Err(e.to_string()));
+    }
+    Some(Ok(()))
 }
 
 fn install_module_sources(realm_root: &Path, m: &RecommendedModule, update: bool) -> std::result::Result<(), String> {
@@ -601,5 +738,120 @@ mod tests {
         fs::create_dir_all(dir.path().join("Core")).unwrap();
         fs::write(dir.path().join("Core/worldserver.exe"), b"MZ no plugin host").unwrap();
         assert!(rebuild_for_current_core(dir.path(), &|_, _| {}).unwrap().is_empty());
+    }
+
+    fn write_prebuilt_fixture(server: &Path, id: &str, host_fp: &str, commit: &str, name: &str) -> Vec<u8> {
+        let prebuilt = plugins::prebuilt_dir(server).join(id);
+        fs::create_dir_all(&prebuilt).unwrap();
+        let dll = image(id, host_fp);
+        let sha = plugins::sha256_digest(&dll);
+        fs::write(prebuilt.join(format!("{id}.dll")), &dll).unwrap();
+        fs::write(prebuilt.join("mod_test.conf.dist"), format!("{name}.Enabled = 1\n")).unwrap();
+        let manifest = serde_json::json!({
+            "id": id,
+            "name": name,
+            "version": "1.0.0",
+            "source_commit": commit,
+            "dll_sha256": sha,
+            "abi_fingerprint": host_fp,
+        });
+        fs::write(prebuilt.join("plugin.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        dll
+    }
+
+    #[test]
+    fn prebuilt_recommended_installs_without_compiler_or_network() {
+        let host_fp = "d".repeat(64);
+        let commit = "1111111111111111111111111111111111111111";
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path();
+        fs::create_dir_all(server.join("Core/plugins")).unwrap();
+        fs::write(server.join("Core/worldserver.exe"), image("worldserver", &host_fp)).unwrap();
+        write_prebuilt_fixture(server, "content-scaling", &host_fp, commit, "Content Scaling");
+        fs::write(
+            server.join("Core/plugins/recommended.json"),
+            format!(r#"{{"schema":1,"modules":[{{"id":"content-scaling","repo":"Corfirean/mod-coa-content-scaling","commit":"{commit}"}}]}}"#),
+        ).unwrap();
+
+        let out = rebuild_for_current_core(server, &|_, _| {}).unwrap();
+        assert_eq!(out.len(), 1);
+        assert!(matches!(&out[0], ModuleRebuild::Installed { id, .. } if id == "content-scaling"), "{out:?}");
+        assert_eq!(plugins::installed_plugin_fingerprint(server, "content-scaling").as_deref(), Some(host_fp.as_str()));
+        assert_eq!(build_engine::read_build_recipe(server, "content-scaling").and_then(|r| r.source_commit).as_deref(), Some(commit));
+        assert_eq!(available_update(server, "content-scaling"), None);
+    }
+
+    #[test]
+    fn prebuilt_upgrades_existing_plugin_across_core_change_without_compiler() {
+        let old_fp = "a".repeat(64);
+        let new_fp = "b".repeat(64);
+        let old_commit = "1111111111111111111111111111111111111111";
+        let new_commit = "2222222222222222222222222222222222222222";
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path();
+        fs::create_dir_all(server.join("Core/plugins")).unwrap();
+        fs::write(server.join("Core/worldserver.exe"), image("worldserver", &old_fp)).unwrap();
+        let old_dll = image("companions", &old_fp);
+        plugins::install(server, meta("companions", &old_dll), &old_dll, None, &[], true).unwrap();
+        build_engine::record_prebuilt_commit(server, "companions", Some(old_commit.into())).unwrap();
+
+        fs::write(server.join("Core/worldserver.exe"), image("worldserver", &new_fp)).unwrap();
+        write_prebuilt_fixture(server, "companions", &new_fp, new_commit, "CoA Companions");
+
+        let out = rebuild_for_current_core(server, &|_, _| {}).unwrap();
+        assert_eq!(out, vec![ModuleRebuild::Reused { id: "companions".into() }]);
+        assert_eq!(plugins::installed_plugin_fingerprint(server, "companions").as_deref(), Some(new_fp.as_str()));
+        assert_eq!(build_engine::read_build_recipe(server, "companions").and_then(|r| r.source_commit).as_deref(), Some(new_commit));
+    }
+
+    #[test]
+    fn corrupt_or_mismatched_prebuilt_is_ignored_and_not_installed() {
+        let host_fp = "e".repeat(64);
+        let commit = "1111111111111111111111111111111111111111";
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path();
+        fs::create_dir_all(server.join("Core/plugins")).unwrap();
+        fs::write(server.join("Core/worldserver.exe"), image("worldserver", &host_fp)).unwrap();
+
+        // Wrong ABI
+        write_prebuilt_fixture(server, "companions", &"f".repeat(64), commit, "CoA Companions");
+        assert!(try_install_prebuilt(server, "companions", &host_fp, Some(commit), false).is_none());
+
+        // Corrupt digest
+        write_prebuilt_fixture(server, "companions", &host_fp, commit, "CoA Companions");
+        fs::write(plugins::prebuilt_dir(server).join("companions/companions.dll"), image("companions", &host_fp)).unwrap();
+        // Overwrite manifest sha with bad value
+        let bad_manifest = serde_json::json!({
+            "id": "companions",
+            "source_commit": commit,
+            "dll_sha256": "0".repeat(64),
+        });
+        fs::write(plugins::prebuilt_dir(server).join("companions/plugin.json"), serde_json::to_vec(&bad_manifest).unwrap()).unwrap();
+        assert!(try_install_prebuilt(server, "companions", &host_fp, Some(commit), false).is_none());
+    }
+
+    #[test]
+    fn update_to_recommended_uses_matching_prebuilt() {
+        let host_fp = "1".repeat(64);
+        let c1 = "1111111111111111111111111111111111111111";
+        let c2 = "2222222222222222222222222222222222222222";
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path();
+        fs::create_dir_all(server.join("Core/plugins")).unwrap();
+        fs::write(server.join("Core/worldserver.exe"), image("worldserver", &host_fp)).unwrap();
+        let old_dll = image("content-scaling", &host_fp);
+        plugins::install(server, meta("content-scaling", &old_dll), &old_dll, None, &[], true).unwrap();
+        build_engine::record_prebuilt_commit(server, "content-scaling", Some(c1.into())).unwrap();
+
+        fs::write(
+            server.join("Core/plugins/recommended.json"),
+            format!(r#"{{"schema":1,"modules":[{{"id":"content-scaling","repo":"Corfirean/mod-coa-content-scaling","commit":"{c2}"}}]}}"#),
+        ).unwrap();
+        write_prebuilt_fixture(server, "content-scaling", &host_fp, c2, "Content Scaling");
+        assert_eq!(available_update(server, "content-scaling").as_deref(), Some(c2));
+
+        let updated = update_to_recommended(server, "content-scaling").unwrap();
+        assert_eq!(updated, c2);
+        assert_eq!(available_update(server, "content-scaling"), None);
     }
 }

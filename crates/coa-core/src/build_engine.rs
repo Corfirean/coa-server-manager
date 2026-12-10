@@ -867,6 +867,20 @@ pub fn read_build_recipe(realm_root: &Path, module_id: &str) -> Option<BuildReci
     serde_json::from_slice(&fs::read(build_recipe_path(realm_root, module_id)).ok()?).ok()
 }
 
+pub fn record_prebuilt_commit(realm_root: &Path, module_id: &str, source_commit: Option<String>) -> Result<()> {
+    let Some(commit) = source_commit.filter(|s| !s.trim().is_empty()) else {
+        return Ok(());
+    };
+    let mut recipe = read_build_recipe(realm_root, module_id).unwrap_or_else(|| BuildRecipe {
+        schema: 1,
+        source_dir: PathBuf::new(),
+        bundled: Vec::new(),
+        source_commit: None,
+    });
+    recipe.source_commit = Some(commit);
+    write_build_recipe(realm_root, module_id, &recipe)
+}
+
 /// Builds `module_source_dir` into one plugin DLL, together with `bundled` source trees that must live
 /// in the same image (a module that derives from another module's C++ classes, such as Dungeon Clear
 /// on SQUID). Each bundled tree's loader is called from the plugin's registration.

@@ -129,6 +129,15 @@ pub fn plugins_install_dir(server: &Path) -> PathBuf {
     }
 }
 
+/// Directory for CI-built official plugins shipped alongside the host (`Core/prebuilt-plugins`).
+pub fn prebuilt_dir(server: &Path) -> PathBuf {
+    if server.join("Core").is_dir() {
+        server.join("Core/prebuilt-plugins")
+    } else {
+        server.join("prebuilt-plugins")
+    }
+}
+
 /// Path to `plugins.lock`.
 pub fn lockfile_path(server: &Path) -> PathBuf {
     plugins_install_dir(server).join("plugins.lock")

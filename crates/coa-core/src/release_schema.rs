@@ -1074,6 +1074,7 @@ pub fn qualify_plugins(
     dungeon_clear: Option<&Path>,
     staging_root: &Path,
     only: Option<&str>,
+    out_dir: Option<&Path>,
 ) -> Result<serde_json::Value> {
     let selected = parse_plugin_selection(only)?;
     let mut specs: Vec<(&'static str, &Path, Vec<std::path::PathBuf>)> = Vec::with_capacity(selected.len());
@@ -1175,6 +1176,58 @@ pub fn qualify_plugins(
                 return Err(Error::Invalid(format!(
                     "Official plugin '{id}' is missing required export '{sym}'."
                 )));
+            }
+        }
+        if res.module_id != id {
+            return Err(Error::Invalid(format!(
+                "Official plugin source for '{id}' built unexpected module '{}'.",
+                res.module_id
+            )));
+        }
+        if let Some(export_root) = out_dir {
+            let pkg_dir = res.package_path.as_deref().map(Path::new).ok_or_else(|| {
+                Error::Invalid(format!("Official plugin '{id}' produced no package directory."))
+            })?;
+            let dest = export_root.join(id);
+            if dest.exists() {
+                fs::remove_dir_all(&dest)?;
+            }
+            fs::create_dir_all(&dest)?;
+
+            let dll_name = format!("{id}.dll");
+            let pkg_dll = pkg_dir.join(&dll_name);
+            let src_dll = if pkg_dll.is_file() { &pkg_dll } else { dll_path };
+            fs::copy(src_dll, dest.join(&dll_name))?;
+
+            let pkg_json = pkg_dir.join("plugin.json");
+            if !pkg_json.is_file() {
+                return Err(Error::Invalid(format!(
+                    "Official plugin '{id}' package is missing plugin.json at '{}'.",
+                    pkg_json.display()
+                )));
+            }
+            let manifest: serde_json::Value = fsx::read_json(&pkg_json)?;
+            if manifest.get("id").and_then(|v| v.as_str()) != Some(id) {
+                return Err(Error::Invalid(format!(
+                    "Official plugin '{id}' plugin.json has unexpected id."
+                )));
+            }
+            let digest = crate::plugins::sha256_digest(&fs::read(dest.join(&dll_name))?);
+            if manifest.get("dll_sha256").and_then(|v| v.as_str()) != Some(digest.as_str()) {
+                return Err(Error::Invalid(format!(
+                    "Official plugin '{id}' plugin.json dll_sha256 mismatch."
+                )));
+            }
+            fs::copy(&pkg_json, dest.join("plugin.json"))?;
+
+            for entry in fs::read_dir(pkg_dir)? {
+                let entry = entry?;
+                let path = entry.path();
+                if path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dist")) {
+                    if let Some(name) = path.file_name() {
+                        fs::copy(&path, dest.join(name))?;
+                    }
+                }
             }
         }
         plugins.push(serde_json::json!({
