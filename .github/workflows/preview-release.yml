@@ -1,0 +1,258 @@
+name: preview-release
+# Builds the CSM Modules Preview Manager for Windows (NSIS) and Linux (AppImage), signs both with the updater key and
+# merges one updater manifest (latest.json) with a windows-x86_64 and a linux-x86_64 entry.
+#
+# publish=false (the default, and always on push): build, verify and upload everything as workflow artifacts only.
+# publish=true: also create the pre-release preview-v<version> in this repository and commit the manifest to
+# Corfirean/coa-server-build branch preview/modules-v2 (updates/csm-preview-app-latest.json). That commit needs the
+# repository secret COA_SERVER_BUILD_TOKEN (a token with contents:write on coa-server-build); the run stops before
+# building when it is missing.
+#
+# workflow_dispatch only works once this file is on the default branch. Until then, push a branch named
+# ci/preview-release-* to run it (never publishes).
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the pre-release and the updater manifest (leave off to build artifacts only)
+        type: boolean
+        default: false
+  push:
+    branches: ['ci/preview-release-**']
+
+permissions:
+  contents: write
+
+env:
+  MANIFEST_REPO: Corfirean/coa-server-build
+  MANIFEST_BRANCH: preview/modules-v2
+  MANIFEST_PATH: updates/csm-preview-app-latest.json
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: meta
+        name: Version, tag and publish intent
+        env:
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'true' || 'false' }}
+        run: |
+          version=$(jq -r .version package.json)
+          conf=$(jq -r .version src-tauri/tauri.conf.json)
+          [ "$version" = "$conf" ] || { echo "::error::package.json ($version) and tauri.conf.json ($conf) versions differ"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=preview-v$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Preview Manager $version, tag preview-v$version, publish=$PUBLISH" >> "$GITHUB_STEP_SUMMARY"
+      - name: Required secrets are present
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          BUILD_TOKEN: ${{ secrets.COA_SERVER_BUILD_TOKEN }}
+          PUBLISH: ${{ steps.meta.outputs.publish }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is missing: the updater artifacts cannot be signed."; exit 1; }
+          if [ "$PUBLISH" = true ] && [ -z "$BUILD_TOKEN" ]; then
+            echo "::error::publish=true needs the repository secret COA_SERVER_BUILD_TOKEN (contents:write on $MANIFEST_REPO) to commit the updater manifest. Add it under Settings > Secrets and variables > Actions, or run with publish=false."
+            exit 1
+          fi
+      - name: Published pre-releases stay immutable
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Bump the version instead of replacing published assets."
+            exit 1
+          fi
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache Rust dependencies and compiled targets
+        uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: preview-windows-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: preview-windows-${{ hashFiles('Cargo.lock') }}-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      # tauri::generate_context! needs ../dist; without a warm target cache the tests do not compile without it.
+      - run: npm run build
+      - name: Tests
+        run: cargo test --workspace --locked -- --test-threads=1
+      - run: node --experimental-strip-types --test tools/*.test.mjs
+      - name: Build and sign the NSIS installer
+        id: tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --bundles nsis
+      - name: Collect the installer and its signature
+        shell: pwsh
+        env:
+          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
+        run: |
+          $installers = @(@($env:ARTIFACTS | ConvertFrom-Json) | Where-Object { $_ -like '*-setup.exe' })
+          if ($installers.Count -ne 1) { throw 'Expected exactly one Windows NSIS installer.' }
+          $installer = [IO.Path]::GetFullPath($installers[0])
+          if (-not (Test-Path -LiteralPath "$installer.sig")) { throw 'The installer has no updater signature.' }
+          $name = [IO.Path]::GetFileName($installer).Replace(' ', '.')
+          New-Item -ItemType Directory -Force _out | Out-Null
+          Copy-Item -LiteralPath $installer -Destination "_out/$name"
+          Copy-Item -LiteralPath "$installer.sig" -Destination "_out/$name.sig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-windows-${{ needs.prepare.outputs.version }}
+          path: _out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build dependencies (WebKitGTK 4.1, tray, AppImage tooling) and smoke-test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb xdotool imagemagick
+      - name: Cache Rust dependencies and compiled targets
+        uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: preview-linux-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: preview-linux-${{ hashFiles('Cargo.lock') }}-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build and sign the AppImage
+        id: tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --bundles appimage
+      - name: Collect the AppImage and its signature
+        env:
+          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
+        run: |
+          mapfile -t images < <(jq -r '.[] | select(endswith(".AppImage"))' <<<"$ARTIFACTS")
+          [ "${#images[@]}" -eq 1 ] || { echo "::error::Expected exactly one AppImage, got ${#images[@]}"; exit 1; }
+          image="${images[0]}"
+          [ -f "$image.sig" ] || { echo "::error::The AppImage has no updater signature."; exit 1; }
+          name=$(basename "$image" | tr ' ' '.')
+          mkdir -p _out
+          cp "$image" "_out/$name"
+          cp "$image.sig" "_out/$name.sig"
+          chmod +x "_out/$name"
+          ls -la _out
+      - name: Smoke run under Xvfb (the app starts and its window appears)
+        run: |
+          image=$(ls _out/*.AppImage)
+          export NO_AT_BRIDGE=1
+          xvfb-run -a -s '-screen 0 1280x800x24' bash .github/scripts/smoke_appimage.sh "$PWD/$image" _smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-linux-smoke-${{ needs.prepare.outputs.version }}
+          path: _smoke/*
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-linux-${{ needs.prepare.outputs.version }}
+          path: _out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  manifest:
+    needs: [prepare, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: preview-{windows,linux}-${{ needs.prepare.outputs.version }}
+          path: _release
+          merge-multiple: true
+      - name: Verify both signatures against the updater pubkey in tauri.conf.json
+        run: |
+          pip install --quiet cryptography
+          python3 .github/scripts/verify_updater_signature.py src-tauri/tauri.conf.json _release/*-setup.exe _release/*.AppImage | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Merge latest.json
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          python3 .github/scripts/merge_preview_manifest.py "$VERSION" "$GITHUB_REPOSITORY" "$TAG" \
+            _release/*-setup.exe _release/*.AppImage _release/latest.json
+          cat _release/latest.json
+          (cd _release && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-release-${{ needs.prepare.outputs.version }}
+          path: _release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [prepare, manifest]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publishing needs COA_SERVER_BUILD_TOKEN
+        env:
+          BUILD_TOKEN: ${{ secrets.COA_SERVER_BUILD_TOKEN }}
+        run: |
+          [ -n "$BUILD_TOKEN" ] || { echo "::error::Secret COA_SERVER_BUILD_TOKEN is missing; nothing was published."; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-release-${{ needs.prepare.outputs.version }}
+          path: _release
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "CSM Modules Preview $VERSION" \
+            --notes "CSM Modules Preview $VERSION for Windows (installer) and Linux (AppImage). Existing installations update themselves." \
+            _release/*-setup.exe _release/*-setup.exe.sig _release/*.AppImage _release/*.AppImage.sig _release/latest.json _release/SHA256SUMS
+      - name: Commit the updater manifest to coa-server-build
+        env:
+          GH_TOKEN: ${{ secrets.COA_SERVER_BUILD_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          sha=$(gh api "repos/$MANIFEST_REPO/contents/$MANIFEST_PATH?ref=$MANIFEST_BRANCH" --jq .sha 2>/dev/null || true)
+          args=(-X PUT "repos/$MANIFEST_REPO/contents/$MANIFEST_PATH"
+            -f message="CSM Modules Preview $VERSION updater manifest (Windows + Linux)"
+            -f branch="$MANIFEST_BRANCH"
+            -f content="$(base64 -w0 _release/latest.json)")
+          [ -n "$sha" ] && args+=(-f sha="$sha")
+          gh api "${args[@]}" --jq .commit.html_url

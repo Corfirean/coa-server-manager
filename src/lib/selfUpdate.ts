@@ -87,7 +87,13 @@ async function downloadPending(): Promise<void> {
   }
 }
 
-/** Download (if needed) and install now. The installer ends this process; `relaunch` is the fallback. */
+/**
+ * Windows runs an NSIS installer that ends this process itself, so nothing after `install()` runs there. On Linux the
+ * AppImage is replaced in place and `install()` returns: `relaunch` is the normal path that starts the new version.
+ */
+const installerExits = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+
+/** Download (if needed) and install now, then start the new version (see `installerExits`). */
 export async function installNow(): Promise<void> {
   if (!update) return;
   try {
@@ -96,6 +102,7 @@ export async function installNow(): Promise<void> {
     set({ phase: "installing" });
     await invoke("manager_installing", { enabled: true });
     await update.install();
+    // AppImage: the file on disk is the new version now; restart into it. Windows never gets here.
     await relaunch();
   } catch (e) {
     await invoke("manager_installing", { enabled: false }).catch(() => {});
@@ -123,6 +130,9 @@ export function installOnClose(): () => void {
           set({ phase: "installing" });
           await invoke("manager_installing", { enabled: true });
           await update.install();
+          // AppImage: install() returned with the new file in place; finish the close the user asked for. The next
+          // start runs the new version. (On Windows the installer has already ended this process.)
+          if (!installerExits) await invoke("close_manager");
         } catch (e) {
           await invoke("manager_installing", { enabled: false }).catch(() => {});
           set({ phase: "error", error: String(e) });
