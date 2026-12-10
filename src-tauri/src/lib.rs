@@ -1193,7 +1193,7 @@ async fn install_new(
         if copy_from.is_some() {
             return Err(Error::Invalid("A modular copy is made of a Windows server only.".into()).into());
         }
-        // The plugin host is Windows-only for now: a Linux server keeps the classic core.
+        // A Linux server comes complete from the preview-linux channel: its core is already the plugin host.
         return docker_install::install(app, state, dest, package, game_data)
             .await
             .map(|summary| InstalledServer { summary, preview_core_error: None, modules_off: Vec::new(), copied: None });

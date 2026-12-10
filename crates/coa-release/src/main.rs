@@ -311,6 +311,8 @@ fn run() -> Result<(), String> {
                     core_commit: need(&a, "core-commit")?.clone(),
                     min_manager_version: need(&a, "min-manager-version")?.clone(),
                     out: &out,
+                    // Only for the unsigned Linux stable package built earlier in the same run.
+                    stable_manifest_sha256: a.get("stable-manifest-sha256").map(|v| v.as_str()),
                 },
                 &|s| eprintln!("{s}"),
             )

@@ -66,41 +66,62 @@ pub fn preflight(
     )
 }
 
-/// The Linux package has no default address yet: it is published only after the maintainer has signed it.
-pub fn package_source(custom: Option<String>) -> Result<Source> {
+/// A package the owner named (a folder or an address), if any.
+fn custom_package(custom: Option<String>) -> Option<Source> {
     let pick = custom.filter(|s| !s.trim().is_empty()).or_else(|| {
         std::env::var("COA_PACKAGE_SOURCE")
             .ok()
             .filter(|s| !s.trim().is_empty())
-    });
-    match pick {
-        Some(p) if p.to_ascii_lowercase().starts_with("http") => Ok(Source::Url(p)),
-        Some(p) => Ok(Source::Dir(PathBuf::from(p))),
-        None => Err(Error::Invalid(
-            "Choose the Linux server package (a folder or an address): none is published yet."
+    })?;
+    Some(if pick.to_ascii_lowercase().starts_with("http") {
+        Source::Url(pick)
+    } else {
+        Source::Dir(PathBuf::from(pick))
+    })
+}
+
+/// Where a new Linux server comes from and the key its package must carry: a package the owner named
+/// (signed with the stable key), else the signed `preview-linux` channel (preview key). A Linux preview
+/// package is a complete server with the plugin-host core, so the server needs no first update.
+pub fn package_source(custom: Option<String>) -> Result<(Source, String)> {
+    package_source_with(custom, || coa_core::channels::resolve("preview-linux"))
+}
+
+fn package_source_with(
+    custom: Option<String>,
+    channel: impl FnOnce() -> Result<Source>,
+) -> Result<(Source, String)> {
+    if let Some(source) = custom_package(custom) {
+        return Ok((source, trusted_key(coa_core::signing::EMBEDDED_PUBLIC_KEY)));
+    }
+    match channel() {
+        Ok(source) => Ok((source, trusted_key(coa_core::signing::PREVIEW_PUBLIC_KEY))),
+        Err(Error::PackageNotPublished(_)) => Err(Error::Invalid(
+            "No Linux Modules Preview server has been published yet. Choose a server package (a folder or an address)."
                 .into(),
         )),
+        Err(error) => Err(error),
     }
 }
 
 /// The key a Linux package must be signed with. A debug build (`tauri dev`) may name another one in `COA_DEV_TRUSTED_KEY`,
-/// to try the installer on a package signed with a throwaway key; a release build always uses the embedded key.
-pub fn trusted_key() -> String {
+/// to try the installer on a package signed with a throwaway key; a release build always uses the real key.
+fn trusted_key(real: &str) -> String {
     #[cfg(debug_assertions)]
     if let Ok(k) = std::env::var("COA_DEV_TRUSTED_KEY") {
         if !k.trim().is_empty() {
             return k.trim().to_string();
         }
     }
-    coa_core::signing::EMBEDDED_PUBLIC_KEY.to_string()
+    real.to_string()
 }
 
 pub async fn requirements(
     package: Option<String>,
 ) -> std::result::Result<InstallRequirements, UiError> {
     blocking(move || {
-        let (m, _) =
-            coa_core::pkgsource::fetch_manifest(&package_source(package)?, &trusted_key())?;
+        let (source, key) = package_source(package)?;
+        let (m, _) = coa_core::pkgsource::fetch_manifest(&source, &key)?;
         let archive = m
             .archive
             .ok_or_else(|| Error::InvalidManifest("no archive".into()))?;
@@ -120,7 +141,6 @@ pub async fn install(
     package: Option<String>,
     data: Option<String>,
 ) -> std::result::Result<ServerSummary, UiError> {
-    let source = package_source(package)?;
     let data_dir_path = PathBuf::from(
         data.filter(|d| !d.trim().is_empty())
             .ok_or_else(|| Error::Invalid("Choose the folder that holds the game data.".into()))?,
@@ -132,9 +152,9 @@ pub async fn install(
         .map_err(|_| Error::Invalid("state poisoned".into()))? = Some(cancel.clone());
     let registry = Registry::at(data_dir().join("installs.json"));
     let dest_path = PathBuf::from(dest);
-    let key = trusted_key();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        core_install::install(
+        let (source, key) = package_source(package)?;
+        let done = core_install::install(
             &core_install::Params {
                 source,
                 dest: dest_path,
@@ -146,7 +166,14 @@ pub async fn install(
             &|step| {
                 let _ = app.emit("install-progress", step);
             },
-        )
+        )?;
+        // As on Windows, a new Modules Preview server starts with the bare core; the owner adds modules
+        // from the Modules page.
+        let root = PathBuf::from(&done.path);
+        if coa_core::provenance::realm_host_fingerprint(&root).is_some() {
+            coa_core::rebuild::decline_recommended(&root)?;
+        }
+        Ok::<_, Error>(done)
     })
     .await;
     if let Ok(mut c) = state.install_cancel.lock() {
@@ -169,16 +196,20 @@ mod tests {
     }
 
     #[test]
-    fn a_linux_package_must_be_named_there_is_no_default() {
+    fn a_named_package_wins_else_the_linux_preview_channel_with_its_key() {
         std::env::remove_var("COA_PACKAGE_SOURCE");
-        assert!(package_source(None).is_err());
-        assert!(package_source(Some("   ".into())).is_err());
+        std::env::remove_var("COA_DEV_TRUSTED_KEY");
+        let unpublished = || Err(Error::PackageNotPublished("preview-linux.json".into()));
+        assert!(package_source_with(None, unpublished).is_err());
+        assert!(package_source_with(Some("   ".into()), unpublished).is_err());
+        let (src, key) = package_source_with(None, || Ok(Source::Url("https://example.org/rel".into()))).unwrap();
+        assert!(matches!(src, Source::Url(_)));
+        assert_eq!(key, coa_core::signing::PREVIEW_PUBLIC_KEY);
+        let (src, key) = package_source_with(Some("/tmp/pkg".into()), unpublished).unwrap();
+        assert!(matches!(src, Source::Dir(_)));
+        assert_eq!(key, coa_core::signing::EMBEDDED_PUBLIC_KEY);
         assert!(matches!(
-            package_source(Some("/tmp/pkg".into())).unwrap(),
-            Source::Dir(_)
-        ));
-        assert!(matches!(
-            package_source(Some("https://example.org/pkg".into())).unwrap(),
+            package_source_with(Some("https://example.org/pkg".into()), unpublished).unwrap().0,
             Source::Url(_)
         ));
     }

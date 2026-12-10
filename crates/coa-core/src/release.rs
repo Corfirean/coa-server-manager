@@ -578,7 +578,8 @@ mod tests {
 pub struct PreviewParams<'a> {
     /// Folder with the stable release's manifest.json, manifest.json.sig and archive parts.
     pub stable: &'a Path,
-    /// The plugin-host build: worldserver.exe, authserver.exe, plugin-sdk.zip and the DLLs they need.
+    /// The plugin-host build: worldserver.exe, authserver.exe, plugin-sdk.zip and the DLLs they need
+    /// (Windows), or worldserver, authserver and plugin-sdk.zip (Linux).
     pub core: &'a Path,
     /// `Core/plugins/recommended.json` for the modules the stable release had built in.
     pub recommended: &'a Path,
@@ -586,6 +587,61 @@ pub struct PreviewParams<'a> {
     pub core_commit: String,
     pub min_manager_version: String,
     pub out: &'a Path,
+    /// `None`: the stable package must carry the stable key's signature. `Some(sha256)`: an unsigned Linux
+    /// package built earlier in the same CI run, pinned by the hash of its manifest.json. There is no signed
+    /// stable Linux package yet; a Windows stable package is always checked by its signature.
+    pub stable_manifest_sha256: Option<&'a str>,
+}
+
+/// Which core a package tree carries: the plugin-host files that replace it, and its executable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CorePlatform {
+    Windows,
+    Linux,
+}
+
+impl CorePlatform {
+    pub fn of_tree(tree: &Path) -> Result<Self> {
+        match (tree.join("Core/worldserver.exe").is_file(), tree.join("Core/worldserver").is_file()) {
+            (true, false) => Ok(Self::Windows),
+            (false, true) => Ok(Self::Linux),
+            _ => Err(Error::Invalid("The stable package has no single Core/worldserver(.exe).".into())),
+        }
+    }
+
+    pub fn required(self) -> [&'static str; 3] {
+        match self {
+            Self::Windows => ["Core/worldserver.exe", "Core/authserver.exe", "Core/plugin-sdk.zip"],
+            Self::Linux => ["Core/worldserver", "Core/authserver", "Core/plugin-sdk.zip"],
+        }
+    }
+
+    /// A file of the plugin-host build that goes to Core/.
+    pub fn is_core_file(self, name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        match self {
+            Self::Windows => lower.ends_with(".exe") || lower.ends_with(".dll") || lower == "plugin-sdk.zip",
+            Self::Linux => matches!(name, "worldserver" | "authserver" | "plugin-sdk.zip"),
+        }
+    }
+}
+
+/// The stable package's manifest, checked by its signature or, for a same-run Linux package, by its hash.
+fn trusted_stable_manifest(p: &PreviewParams) -> Result<Manifest> {
+    let bytes = fs::read(p.stable.join("manifest.json"))?;
+    match p.stable_manifest_sha256 {
+        None => crate::release_schema::verify_package(p.stable, crate::signing::EMBEDDED_PUBLIC_KEY)?,
+        Some(pin) => {
+            if !crate::fsx::sha256_bytes(&bytes).eq_ignore_ascii_case(pin.trim()) {
+                return Err(Error::Invalid("The stable manifest is not the one built in this run.".into()));
+            }
+        }
+    }
+    let m = Manifest::parse(&bytes)?;
+    if !m.files.iter().any(|f| f.path == crate::schema_check::CONTRACT && f.size > 0) {
+        return Err(Error::Invalid("The stable package is missing its database schema contract.".into()));
+    }
+    Ok(m)
 }
 
 /// The Modules Preview update: the stable package of the same core commit with the core binaries replaced
@@ -593,8 +649,7 @@ pub struct PreviewParams<'a> {
 /// scripts stay exactly those of the stable release, so the preview core runs on the same database.
 /// The result is unsigned; `sign_manifest` signs it with the preview key.
 pub fn derive_preview_update(p: &PreviewParams, progress: &dyn Fn(&str)) -> Result<Manifest> {
-    crate::release_schema::verify_package(p.stable, crate::signing::EMBEDDED_PUBLIC_KEY)?;
-    let stable = Manifest::parse(&fs::read(p.stable.join("manifest.json"))?)?;
+    let stable = trusted_stable_manifest(p)?;
     if stable.kind != Kind::Update {
         return Err(Error::Invalid("The stable package is not an update package.".into()));
     }
@@ -610,25 +665,28 @@ pub fn derive_preview_update(p: &PreviewParams, progress: &dyn Fn(&str)) -> Resu
     fs::create_dir_all(&work)?;
     progress("Unpacking the stable package");
     package::extract(p.stable, &stable, &work, &|_, _| {})?;
+    let platform = CorePlatform::of_tree(&work)?;
+    if platform == CorePlatform::Windows && p.stable_manifest_sha256.is_some() {
+        return Err(Error::Invalid("A Windows stable package must be signed; it cannot be pinned by hash.".into()));
+    }
 
     // The plugin host replaces the monolithic core; everything it ships next to the exe goes to Core/.
     let mut replaced = 0;
     for entry in fs::read_dir(p.core)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let lower = name.to_ascii_lowercase();
-        if !entry.path().is_file() || !(lower.ends_with(".exe") || lower.ends_with(".dll") || lower == "plugin-sdk.zip") {
+        if !entry.path().is_file() || !platform.is_core_file(&name) {
             continue;
         }
         fs::copy(entry.path(), fsx::safe_join(&work, &format!("Core/{name}"))?)?;
         replaced += 1;
     }
-    for required in ["Core/worldserver.exe", "Core/authserver.exe", "Core/plugin-sdk.zip"] {
+    for required in platform.required() {
         if !fsx::safe_join(&work, required)?.is_file() {
             return Err(Error::Invalid(format!("The plugin-host core has no {required}.")));
         }
     }
-    let host = crate::provenance::file_abi_fingerprint(&work.join("Core/worldserver.exe"))
-        .ok_or_else(|| Error::Invalid("Core/worldserver.exe is not a plugin host (no ABI fingerprint).".into()))?;
+    let host = crate::provenance::file_abi_fingerprint(&work.join(platform.required()[0]))
+        .ok_or_else(|| Error::Invalid(format!("{} is not a plugin host (no ABI fingerprint).", platform.required()[0])))?;
     let rec: crate::rebuild::Recommended = serde_json::from_slice(&fs::read(p.recommended)?)
         .map_err(|e| Error::Invalid(format!("recommended.json: {e}")))?;
     if rec.schema != 1 {
@@ -664,6 +722,31 @@ pub fn derive_preview_update(p: &PreviewParams, progress: &dyn Fn(&str)) -> Resu
     fsx::atomic_write(&p.out.join("manifest.json"), serde_json::to_string_pretty(&m)?.as_bytes())?;
     let _ = fs::remove_dir_all(&work);
     Ok(m)
+}
+
+#[cfg(test)]
+mod core_platform {
+    use super::CorePlatform;
+
+    #[test]
+    fn the_platform_comes_from_the_tree_and_names_its_core_files() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("Core")).unwrap();
+        assert!(CorePlatform::of_tree(t.path()).is_err(), "no core at all");
+        std::fs::write(t.path().join("Core/worldserver"), b"\x7fELF").unwrap();
+        assert_eq!(CorePlatform::of_tree(t.path()).unwrap(), CorePlatform::Linux);
+        std::fs::write(t.path().join("Core/worldserver.exe"), b"MZ").unwrap();
+        assert!(CorePlatform::of_tree(t.path()).is_err(), "both cores: ambiguous");
+        std::fs::remove_file(t.path().join("Core/worldserver")).unwrap();
+        assert_eq!(CorePlatform::of_tree(t.path()).unwrap(), CorePlatform::Windows);
+
+        let linux = CorePlatform::Linux;
+        assert!(linux.is_core_file("worldserver") && linux.is_core_file("plugin-sdk.zip"));
+        assert!(!linux.is_core_file("worldserver.debug") && !linux.is_core_file("libfoo.so"));
+        let win = CorePlatform::Windows;
+        assert!(win.is_core_file("WorldServer.EXE") && win.is_core_file("libmysql.dll"));
+        assert!(!win.is_core_file("worldserver"));
+    }
 }
 
 #[cfg(test)]
