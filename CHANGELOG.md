@@ -8,6 +8,12 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 0.9.20 — 2026-12-08
+
+- The game client link points to the new community site address, coa-core.org.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v0.9.20) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v0.9.19...v0.9.20)
+
 ## 0.9.19 — 2026-11-30
 
 - Custom Races installs the 2.0.6 client.

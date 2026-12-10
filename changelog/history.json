@@ -204,7 +204,8 @@
     "Corfirean/coa-server-manager:20261125-companions-reuse-offline-bots.md",
     "Corfirean/coa-server-manager:20261125-custom-races-2-0-3-client.md",
     "Corfirean/coa-server-manager:20261129-custom-races-2-0-6-client.md",
-    "Corfirean/coa-server-manager:20261129-restart-waits-for-the-old-world.md"
+    "Corfirean/coa-server-manager:20261129-restart-waits-for-the-old-world.md",
+    "Corfirean/coa-server-manager:20261208-client-site-link.md"
   ],
   "releases": [
     {
@@ -1046,6 +1047,17 @@
       ],
       "commit": "51327e216591658e5eae94958992fbb1d4c43930",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v0.9.18...v0.9.19"
+    },
+    {
+      "tag": "v0.9.20",
+      "version": "0.9.20",
+      "date": "2026-12-08",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v0.9.20",
+      "notes": [
+        "The game client link points to the new community site address, coa-core.org"
+      ],
+      "commit": "94eef17d0d0c07914d54aa59b2392fb53e714a21",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v0.9.19...v0.9.20"
     }
   ]
 }
