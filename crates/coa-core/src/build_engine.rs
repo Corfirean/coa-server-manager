@@ -92,7 +92,14 @@ pub struct BuildResult {
 /// paths in Ninja's dependency log under Windows' 260-character limit (beyond it Ninja cannot stat a
 /// header, treats it as changed and recompiles everything on every build).
 pub fn realm_sdk_store(realm_root: &Path) -> PathBuf {
-    realm_root.join(".manager").join("sdk")
+    let root = if realm_root.is_absolute() {
+        realm_root.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(realm_root))
+            .unwrap_or_else(|_| realm_root.to_path_buf())
+    };
+    root.join(".manager").join("sdk")
 }
 
 /// The SDK directory of one host fingerprint inside the realm's store.
@@ -330,7 +337,18 @@ pub fn detect_toolchain_for(realm_root: Option<&Path>) -> ToolchainStatus {
         .or_else(|| ide_tool("Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\Ninja\\ninja.exe"))
         .or_else(|| which_cmd("ninja.exe"));
 
-    let sdk_dir = std::env::var("COA_PLUGIN_SDK_DIR").ok().filter(|p| Path::new(p).join("CoAPluginSDKConfig.cmake").is_file())
+    let sdk_dir = std::env::var("COA_PLUGIN_SDK_DIR")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.join("CoAPluginSDKConfig.cmake").is_file())
+        .map(|p| {
+            let abs = if p.is_absolute() {
+                p
+            } else {
+                std::env::current_dir().map(|cwd| cwd.join(&p)).unwrap_or(p)
+            };
+            abs.to_string_lossy().into_owned()
+        })
         .or_else(|| realm_root.and_then(realm_sdk_cmake_dir).map(|p| p.to_string_lossy().into_owned()));
 
     // The compiler must be the one the SDK names, to the build number: it is part of the fingerprint.
@@ -1547,6 +1565,13 @@ mod tests {
         fs::write(&meta, format!(r#"{{"schema":1,"url":"{TRUSTED_SDK_URL_PREFIX}server-0.1.0/plugin-sdk.zip","sha256":"{sha}","size":1024,"abiFingerprint":"{fp}"}}"#)).unwrap();
         let ok = validated_sdk_source(&meta, &fp).unwrap();
         assert_eq!(ok.size, 1024);
+    }
+
+    #[test]
+    fn realm_sdk_dir_absolutizes_relative_realm_roots() {
+        let dir = realm_sdk_dir(Path::new("relative-realm"), "0123456789abcdef");
+        assert!(dir.is_absolute(), "expected absolute SDK path, got {}", dir.display());
+        assert!(dir.ends_with(Path::new("relative-realm/.manager/sdk/0123456789abcdef")));
     }
 
     #[test]
