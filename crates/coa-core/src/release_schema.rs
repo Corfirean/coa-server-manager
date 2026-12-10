@@ -48,10 +48,10 @@ impl crate::update::Env for QualificationEnv<'_> {
         self.0.migrate(manifest, staged)
     }
     fn validate(&self) -> Result<()> {
-        self.0.validate()
+        self.0.validate_isolated(true)
     }
     fn validate_recovery(&self) -> Result<()> {
-        self.0.validate_recovery()
+        self.0.validate_isolated(false)
     }
     fn recover_validation(&self) -> Result<()> {
         self.0.recover_validation()
@@ -683,7 +683,7 @@ pub fn validate_startup(fixture: &Path, tree: &Path, base: &Path, trusted_key: &
         root: fixture,
         meta_dir: &metadata,
     };
-    env.validate()?;
+    env.validate_isolated(true)?;
     env.ensure_stopped()?;
     if crate::update_isolation::pending(&metadata) {
         return Err(Error::Invalid(

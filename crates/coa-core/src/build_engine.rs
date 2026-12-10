@@ -113,8 +113,14 @@ pub fn realm_sdk_cmake_dir(realm_root: &Path) -> Option<PathBuf> {
     if ready(&cmake) {
         return Some(cmake);
     }
-    // The core package ships its SDK as Core/plugin-sdk.zip; unpack it once into the store.
-    match unpack_bundled_sdk(realm_root, &host_fp) {
+    // The core package ships its SDK as Core/plugin-sdk.zip (or on-demand via Core/plugins/sdk-source.json);
+    // unpack it once into the store.
+    if let Ok(true) = unpack_bundled_sdk(realm_root, &host_fp) {
+        if ready(&cmake) {
+            return Some(cmake);
+        }
+    }
+    match download_on_demand_sdk(realm_root, &host_fp) {
         Ok(true) if ready(&cmake) => Some(cmake),
         _ => None,
     }
@@ -127,12 +133,91 @@ fn bundled_sdk_zip(realm_root: &Path) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SdkSource {
+    schema: u32,
+    url: String,
+    sha256: String,
+    #[serde(default)]
+    size: u64,
+    abi_fingerprint: String,
+}
+
+const TRUSTED_SDK_URL_PREFIX: &str = "https://github.com/Corfirean/coa-server-build/releases/download/";
+
+fn sdk_source_path(realm_root: &Path) -> Option<PathBuf> {
+    [
+        realm_root.join("Core/plugins/sdk-source.json"),
+        realm_root.join("plugins/sdk-source.json"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+fn validated_sdk_source(path: &Path, host_fp: &str) -> Result<SdkSource> {
+    let src: SdkSource = serde_json::from_slice(&fs::read(path)?)
+        .map_err(|e| Error::Invalid(format!("[SDK_SOURCE] {}: {e}", path.display())))?;
+    if src.schema != 1 {
+        return Err(Error::Invalid(format!(
+            "[SDK_SOURCE] Unsupported sdk-source.json schema {}.",
+            src.schema
+        )));
+    }
+    if src.abi_fingerprint != host_fp {
+        return Err(Error::Invalid(format!(
+            "[SDK_SOURCE] ABI fingerprint {} differs from host {host_fp}.",
+            src.abi_fingerprint
+        )));
+    }
+    if src.sha256.len() != 64 || !src.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Error::Invalid("[SDK_SOURCE] Invalid sdk-source.json sha256.".into()));
+    }
+    if src.size == 0 {
+        return Err(Error::Invalid("[SDK_SOURCE] sdk-source.json size must be > 0.".into()));
+    }
+    if !src.url.starts_with(TRUSTED_SDK_URL_PREFIX) {
+        return Err(Error::Invalid(format!(
+            "[SDK_SOURCE] Untrusted SDK download URL: {}",
+            src.url
+        )));
+    }
+    Ok(src)
+}
+
+fn download_on_demand_sdk(realm_root: &Path, host_fp: &str) -> Result<bool> {
+    let Some(meta_path) = sdk_source_path(realm_root) else {
+        return Ok(false);
+    };
+    let src = validated_sdk_source(&meta_path, host_fp)?;
+    let store = realm_sdk_store(realm_root);
+    let temp_zip = store.join(format!(".download-{}.zip", &host_fp[..host_fp.len().min(16)]));
+    let _ = fs::remove_file(&temp_zip);
+    let result = crate::download::fetch(
+        &crate::download::Job {
+            url: src.url,
+            dest: temp_zip.clone(),
+            sha256: src.sha256,
+            size: src.size,
+        },
+        &crate::download::Cancel::default(),
+        &|_| {},
+    )
+    .and_then(|()| unpack_sdk_zip(realm_root, &temp_zip, host_fp));
+    let _ = fs::remove_file(&temp_zip);
+    result
+}
+
 /// Unpacks the bundled SDK into the realm's store when it belongs to the installed host. Returns false when
 /// there is no bundled SDK or it is for another core (an update replaced worldserver.exe but not the zip).
 fn unpack_bundled_sdk(realm_root: &Path, host_fp: &str) -> Result<bool> {
-    use std::io::Read;
     let Some(zip_path) = bundled_sdk_zip(realm_root) else { return Ok(false) };
-    let mut archive = zip::ZipArchive::new(fs::File::open(&zip_path)?)
+    unpack_sdk_zip(realm_root, &zip_path, host_fp)
+}
+
+fn unpack_sdk_zip(realm_root: &Path, zip_path: &Path, host_fp: &str) -> Result<bool> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(fs::File::open(zip_path)?)
         .map_err(|e| Error::Invalid(format!("[SDK_ARCHIVE] {}: {}", zip_path.display(), e)))?;
     let entry_name = |raw: &str| raw.replace('\\', "/");
     let mut sdk_json = String::new();
@@ -1441,6 +1526,27 @@ mod tests {
         let cmake = realm_sdk_cmake_dir(&realm).expect("the bundled SDK of this core is unpacked");
         assert_eq!(cmake, realm_sdk_dir(&realm, &host_fp).join("cmake"));
         assert!(cmake.join("CoAPluginSDKConfig.cmake").is_file());
+    }
+
+    #[test]
+    fn on_demand_sdk_source_validation_checks_url_abi_sha_and_size() {
+        let fp = "a".repeat(64);
+        let sha = "b".repeat(64);
+        let tmp = tempfile::tempdir().unwrap();
+        let meta = tmp.path().join("sdk-source.json");
+
+        fs::write(&meta, format!(r#"{{"schema":1,"url":"https://evil.example/plugin-sdk.zip","sha256":"{sha}","size":123,"abiFingerprint":"{fp}"}}"#)).unwrap();
+        assert!(validated_sdk_source(&meta, &fp).unwrap_err().to_string().contains("Untrusted"));
+
+        fs::write(&meta, format!(r#"{{"schema":1,"url":"{TRUSTED_SDK_URL_PREFIX}server-0.1.0/plugin-sdk.zip","sha256":"{sha}","size":123,"abiFingerprint":"{}"}}"#, "c".repeat(64))).unwrap();
+        assert!(validated_sdk_source(&meta, &fp).unwrap_err().to_string().contains("ABI fingerprint"));
+
+        fs::write(&meta, format!(r#"{{"schema":1,"url":"{TRUSTED_SDK_URL_PREFIX}server-0.1.0/plugin-sdk.zip","sha256":"bad","size":123,"abiFingerprint":"{fp}"}}"#)).unwrap();
+        assert!(validated_sdk_source(&meta, &fp).unwrap_err().to_string().contains("sha256"));
+
+        fs::write(&meta, format!(r#"{{"schema":1,"url":"{TRUSTED_SDK_URL_PREFIX}server-0.1.0/plugin-sdk.zip","sha256":"{sha}","size":1024,"abiFingerprint":"{fp}"}}"#)).unwrap();
+        let ok = validated_sdk_source(&meta, &fp).unwrap();
+        assert_eq!(ok.size, 1024);
     }
 
     #[test]

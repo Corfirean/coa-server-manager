@@ -1704,8 +1704,11 @@ impl RepackEnv<'_> {
 
     fn migration_snapshot(&self) -> Result<String> {
         if let Some(id) = unfinished(self.meta_dir).and_then(|t| t.recovery_point) {
-            if crate::backup::get(self.meta_dir, &id)?.kind == crate::backup::Kind::Full
-                && crate::backup::verify(self.meta_dir, &id)?.ok
+            let point = crate::backup::get(self.meta_dir, &id)?;
+            if point.kind == crate::backup::Kind::Full
+                && ["characters", "auth", "world", "configs"]
+                    .iter()
+                    .all(|name| point.components.iter().any(|c| c.name == *name))
             {
                 return Ok(id);
             }
@@ -1743,6 +1746,15 @@ impl Env for RepackEnv<'_> {
 
     fn activate(&self) -> Result<()> {
         ensure_recovered(self.meta_dir)?;
+        use crate::process::{observe, ServiceState};
+        let o = observe(self.root, &crate::layout::read_ports(self.root));
+        if o.mysql.state == ServiceState::Running
+            && o.auth.state == ServiceState::Running
+            && o.world.state == ServiceState::Running
+            && o.extra_worlds().all(|s| s.state == ServiceState::Running)
+        {
+            return Ok(());
+        }
         let outcome = crate::driver::validate_update(self.root)?;
         if outcome.ok {
             Ok(())
@@ -1773,23 +1785,22 @@ impl Env for RepackEnv<'_> {
                         return Err(Error::Invalid("The installed database schema contract differs from the qualified upgrade source; repair the installation first.".into()));
                     }
                 }
-                crate::backup::with_database(self.root, |db| {
-                    let modes = crate::realms::state(self.root)?.modes();
-                    for mode in modes {
-                        if let Some(problem) = crate::schema_check::check_with_report(
-                            &db.clone().for_realm(mode),
-                            self.root,
-                        )?
-                        .first()
-                        {
-                            if crate::docker::is_docker(self.root) {
+                if crate::docker::is_docker(self.root) {
+                    crate::backup::with_database(self.root, |db| {
+                        let modes = crate::realms::state(self.root)?.modes();
+                        for mode in modes {
+                            if let Some(problem) = crate::schema_check::check_with_report(
+                                &db.clone().for_realm(mode),
+                                self.root,
+                            )?
+                            .first()
+                            {
                                 return Err(Error::Invalid(format!("The installed {} database does not match its upgrade source: {}.{}: {}", mode.name(), problem.database, problem.table, problem.detail)));
                             }
-                            tracing::warn!(realm = mode.name(), table = %problem.table, "Installed schema differs; pending migrations and target validation will run with a full recovery point");
                         }
-                    }
-                    Ok(())
-                })?;
+                        Ok(())
+                    })?;
+                }
             }
         }
         self.pending_migrations(manifest).map(|_| ())
@@ -1902,16 +1913,114 @@ impl Env for RepackEnv<'_> {
     }
 
     fn validate(&self) -> Result<()> {
-        self.validate_server(true)
+        self.validate_live(true)
     }
 
     fn validate_recovery(&self) -> Result<()> {
-        self.validate_server(false)
+        self.validate_isolated(false)
     }
 }
 
 impl RepackEnv<'_> {
-    fn validate_server(&self, check_schema: bool) -> Result<()> {
+    fn run_boot_validation(
+        &self,
+        check_schema: bool,
+        baseline: Option<&crate::character_start_check::Baseline>,
+    ) -> Result<()> {
+        let database = crate::driver::run(self.root, crate::driver::Verb::StartMysql)?;
+        if !database.ok {
+            return Err(Error::Invalid(crate::driver::startup_failure(self.root, &database)));
+        }
+        use crate::process::{observe, ServiceState};
+        let identities = crate::backup::with_database(self.root, |db| database_identities(db))?;
+        match crate::registry::MetaDir::open(self.meta_dir) {
+            Ok((_, meta)) if meta.kind == crate::registry::InstallKind::New => {
+                let _ = crate::config::materialize_module_configs(self.root);
+            }
+            _ => {
+                let _ = crate::config::create_missing_module_configs(self.root);
+            }
+        }
+        let started = match crate::driver::validate_update(self.root) {
+            Ok(out) => out,
+            Err(e) => {
+                let _ = crate::driver::run(self.root, crate::driver::Verb::StopAll);
+                return Err(e);
+            }
+        };
+        let ports = crate::layout::read_ports(self.root);
+        let healthy = started.ok && {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+            let mut ready_since = None;
+            loop {
+                let o = observe(self.root, &ports);
+                if o.mysql.state == ServiceState::Running
+                    && o.auth.state == ServiceState::Running
+                    && o.world.state == ServiceState::Running
+                    && o.extra_worlds().all(|s| s.state == ServiceState::Running)
+                {
+                    let since = ready_since.get_or_insert_with(std::time::Instant::now);
+                    if since.elapsed() >= std::time::Duration::from_secs(2) {
+                        break true;
+                    }
+                } else {
+                    ready_since = None;
+                }
+                if std::time::Instant::now() > deadline {
+                    break false;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        };
+        if healthy {
+            crate::backup::with_database(self.root, |db| {
+                verify_database_identities(db, &identities)?;
+                if check_schema {
+                    for mode in crate::realms::state(self.root)?.modes() {
+                        if let Some(problem) = crate::schema_check::check_update_with_report(
+                            &db.clone().for_realm(mode),
+                            self.root,
+                            baseline,
+                        )?
+                        .first()
+                        {
+                            return Err(Error::Invalid(format!(
+                                "Database validation failed after startup on {}: {}: {}",
+                                mode.name(),
+                                problem.table,
+                                problem.detail
+                            )));
+                        }
+                    }
+                }
+                Ok(())
+            })?;
+            return Ok(());
+        }
+        let cause = crate::driver::startup_failure(self.root, &started);
+        let _ = crate::driver::run(self.root, crate::driver::Verb::StopAll);
+        Err(Error::Invalid(cause))
+    }
+
+    pub(crate) fn validate_live(&self, check_schema: bool) -> Result<()> {
+        crate::mysql_snapshot::stop(self.root)?;
+        self.ensure_stopped()?;
+        self.recover_validation()?;
+        let baseline = if check_schema {
+            self.saved_character_baseline()?
+        } else {
+            None
+        };
+        let result = self.run_boot_validation(check_schema, baseline.as_ref());
+        if result.is_err() {
+            let _ = crate::driver::run(self.root, crate::driver::Verb::StopAll);
+            let _ = crate::mysql_snapshot::stop(self.root);
+            let _ = self.ensure_stopped();
+        }
+        result
+    }
+
+    pub(crate) fn validate_isolated(&self, check_schema: bool) -> Result<()> {
         crate::mysql_snapshot::stop(self.root)?;
         self.ensure_stopped()?;
         self.recover_validation()?;
@@ -1922,105 +2031,7 @@ impl RepackEnv<'_> {
         };
         let result = (|| -> Result<()> {
             crate::update_isolation::begin(self.root, self.meta_dir)?;
-            let database = crate::driver::run(self.root, crate::driver::Verb::StartMysql)?;
-            if !database.ok {
-                return Err(Error::Invalid(crate::driver::startup_failure(self.root, &database)));
-            }
-            use crate::process::{observe, ServiceState};
-            let identities = crate::backup::with_database(self.root, |db| {
-                if check_schema {
-                    let modes = crate::realms::state(self.root)?.modes();
-                    for mode in modes {
-                        if let Some(p) = crate::schema_check::check_update_with_report(
-                            &db.clone().for_realm(mode),
-                            self.root,
-                            baseline.as_ref(),
-                        )?
-                        .first()
-                        {
-                            return Err(Error::Invalid(format!(
-                                "Database validation failed on {}: {}.{}: {}",
-                                mode.name(),
-                                p.database,
-                                p.table,
-                                p.detail
-                            )));
-                        }
-                    }
-                }
-                database_identities(db)
-            })?;
-            // The check start is the first start of the new build: give the module configs the settings the update added
-            // (as a normal start does), or the server logs a "missing property" line for every one of them.
-            match crate::registry::MetaDir::open(self.meta_dir) {
-                Ok((_, meta)) if meta.kind == crate::registry::InstallKind::New => {
-                    let _ = crate::config::materialize_module_configs(self.root);
-                }
-                // An imported server gets the files it lacks (nothing it has is changed).
-                _ => {
-                    let _ = crate::config::create_missing_module_configs(self.root);
-                }
-            }
-            let started = match crate::driver::validate_update(self.root) {
-                Ok(out) => out,
-                Err(e) => {
-                    let _ = crate::driver::run(self.root, crate::driver::Verb::StopAll);
-                    return Err(e);
-                }
-            };
-            let ports = crate::layout::read_ports(self.root);
-            let healthy = started.ok && {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
-                let mut ready_since = None;
-                loop {
-                    let o = observe(self.root, &ports);
-                    if o.mysql.state == ServiceState::Running
-                        && o.auth.state == ServiceState::Running
-                        && o.world.state == ServiceState::Running
-                        && o.extra_worlds().all(|s| s.state == ServiceState::Running)
-                    {
-                        let since = ready_since.get_or_insert_with(std::time::Instant::now);
-                        if since.elapsed() >= std::time::Duration::from_secs(10) {
-                            break true;
-                        }
-                    } else {
-                        ready_since = None;
-                    }
-                    if std::time::Instant::now() > deadline {
-                        break false;
-                    }
-                    std::thread::sleep(std::time::Duration::from_secs(2));
-                }
-            };
-            if healthy {
-                crate::backup::with_database(self.root, |db| {
-                    verify_database_identities(db, &identities)?;
-                    if check_schema {
-                        for mode in crate::realms::state(self.root)?.modes() {
-                            if let Some(problem) = crate::schema_check::check_update_with_report(
-                                &db.clone().for_realm(mode),
-                                self.root,
-                                baseline.as_ref(),
-                            )?
-                            .first()
-                            {
-                                return Err(Error::Invalid(format!(
-                                    "Database validation failed after startup on {}: {}: {}",
-                                    mode.name(),
-                                    problem.table,
-                                    problem.detail
-                                )));
-                            }
-                        }
-                    }
-                    Ok(())
-                })?;
-                return Ok(());
-            }
-            let cause = crate::driver::startup_failure(self.root, &started);
-            // Leave the files unlocked so that a rollback can replace them.
-            let _ = crate::driver::run(self.root, crate::driver::Verb::StopAll);
-            Err(Error::Invalid(cause))
+            self.run_boot_validation(check_schema, baseline.as_ref())
         })();
         crate::mysql_snapshot::stop(self.root)?;
         self.ensure_stopped()?;
