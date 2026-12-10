@@ -45,11 +45,23 @@ fn rva_to_offset(rva: u32, sections: &[(u32, u32, u32, u32)]) -> Option<usize> {
     None
 }
 
-/// Parse PE headers and extract all exported symbols and metadata directly from binary bytes
 /// The ABI fingerprint in an image's ".coapl" section ("COAPLUGIN1|<id>|<fingerprint>"), read from the file
-/// without loading it. Plugin DLLs carry the fingerprint of the SDK they were built with; a plugin host
-/// worldserver.exe carries its own (id "worldserver"). None when there is no such section.
+/// without loading it. Plugins (Windows DLL or Linux shared object) carry the fingerprint of the SDK they were
+/// built with; a plugin host worldserver(.exe) carries its own (id "worldserver"). None when there is no such
+/// section.
 pub fn coapl_fingerprint(bytes: &[u8]) -> Option<String> {
+    let text = if crate::elf::is_elf(bytes) { crate::elf::section_text(bytes, ".coapl")? } else { pe_coapl_text(bytes)? };
+    let mut parts = text.split('|');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("COAPLUGIN1"), Some(_), Some(fp), None) if fp.len() == 64 && fp.bytes().all(|c| c.is_ascii_hexdigit()) => {
+            Some(fp.to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// The text of a PE image's ".coapl" section, up to the first NUL.
+fn pe_coapl_text(bytes: &[u8]) -> Option<String> {
     let u16_at = |o: usize| bytes.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let u32_at = |o: usize| bytes.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let pe = u32_at(0x3C)? as usize;
@@ -66,14 +78,7 @@ pub fn coapl_fingerprint(bytes: &[u8]) -> Option<String> {
         let size = u32_at(at + 8)?.min(u32_at(at + 16)?) as usize;
         let raw = u32_at(at + 20)? as usize;
         let data = bytes.get(raw..raw.checked_add(size)?)?;
-        let text = std::str::from_utf8(&data[..data.iter().position(|&c| c == 0).unwrap_or(data.len())]).ok()?;
-        let mut parts = text.split('|');
-        return match (parts.next(), parts.next(), parts.next(), parts.next()) {
-            (Some("COAPLUGIN1"), Some(_), Some(fp), None) if fp.len() == 64 && fp.bytes().all(|c| c.is_ascii_hexdigit()) => {
-                Some(fp.to_owned())
-            }
-            _ => None,
-        };
+        return std::str::from_utf8(&data[..data.iter().position(|&c| c == 0).unwrap_or(data.len())]).ok().map(str::to_owned);
     }
     None
 }
@@ -83,16 +88,17 @@ pub fn file_abi_fingerprint(path: &Path) -> Option<String> {
     fs::read(path).ok().and_then(|b| coapl_fingerprint(&b))
 }
 
-/// The plugin ABI the realm's worldserver.exe accepts. None for a server without a plugin host (or one
-/// built before hosts recorded their fingerprint).
+/// The plugin ABI the realm's worldserver accepts (Windows `worldserver.exe`, Linux `worldserver`). None for
+/// a server without a plugin host (or one built before hosts recorded their fingerprint).
 pub fn realm_host_fingerprint(realm_root: &Path) -> Option<String> {
-    ["Core/worldserver.exe", "worldserver.exe"]
+    ["Core/worldserver.exe", "worldserver.exe", "Core/worldserver", "worldserver"]
         .iter()
         .map(|rel| realm_root.join(rel))
         .find(|p| p.is_file())
         .and_then(|p| file_abi_fingerprint(&p))
 }
 
+/// Parse PE headers and extract all exported symbols and metadata directly from binary bytes.
 pub fn parse_pe_exports(bytes: &[u8]) -> Result<(String, bool, Vec<PeExportEntry>, Option<String>)> {
     if bytes.len() < 64 {
         return Err(Error::Invalid("File too small to be a PE image".into()));
@@ -342,6 +348,10 @@ mod tests {
                 Some("2f82013def4698d3f75fa24e5f70ffa504a7782d366b5edb78c7adc3c1ee0883")
             );
         }
+        // A Linux plugin or host carries the same mark in an ELF section.
+        let fp = "0123456789abcdef".repeat(4);
+        let so = crate::elf::tests::tiny_so(&format!("COAPLUGIN1|worldserver|{fp}"), &[], false);
+        assert_eq!(coapl_fingerprint(&so).as_deref(), Some(fp.as_str()));
         // Not a PE file, a PE without the section, truncated input: no fingerprint, no panic.
         assert_eq!(coapl_fingerprint(b"not a pe file"), None);
         assert_eq!(coapl_fingerprint(&[]), None);

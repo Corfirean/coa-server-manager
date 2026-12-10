@@ -121,6 +121,17 @@ pub fn registry_path(server: &Path) -> PathBuf {
 }
 
 /// Path where `worldserver.exe` expects `plugins/`.
+/// File extension of a plugin image on this platform: Windows DLLs, Linux shared objects.
+#[cfg(windows)]
+pub const PLUGIN_EXT: &str = "dll";
+#[cfg(not(windows))]
+pub const PLUGIN_EXT: &str = "so";
+
+/// `<id>.dll` on Windows, `<id>.so` on Linux.
+pub fn artifact_name(id: &str) -> String {
+    format!("{id}.{PLUGIN_EXT}")
+}
+
 pub fn plugins_install_dir(server: &Path) -> PathBuf {
     if server.join("Core").is_dir() {
         server.join("Core/plugins")
@@ -188,7 +199,7 @@ pub fn installed_plugin_fingerprint(server: &Path, id: &str) -> Option<String> {
     fs::read_dir(&dir).ok()?
         .flatten()
         .map(|e| e.path())
-        .find(|p| p.extension().map(|x| x.eq_ignore_ascii_case("dll")).unwrap_or(false))
+        .find(|p| p.extension().map(|x| x.eq_ignore_ascii_case(crate::plugins::PLUGIN_EXT)).unwrap_or(false))
         .and_then(|dll| crate::provenance::file_abi_fingerprint(&dll))
 }
 
@@ -547,7 +558,7 @@ pub fn install_to_store(
     let digest = sha256_digest(dll_bytes);
     if digest != meta.sha256 {
         return Err(Error::HashMismatch {
-            path: format!("{}.dll", meta.id),
+            path: format!("{}.{}", meta.id, crate::plugins::PLUGIN_EXT),
             expected: meta.sha256.clone(),
             actual: digest,
         });
@@ -561,7 +572,7 @@ pub fn install_to_store(
     check_crash_injection("after_staging");
 
     let write_res = (|| -> Result<()> {
-        fs::write(staging.join(format!("{}.dll", meta.id)), dll_bytes)?;
+        fs::write(staging.join(format!("{}.{}", meta.id, crate::plugins::PLUGIN_EXT)), dll_bytes)?;
         if let Some(pdb) = pdb_bytes {
             fs::write(staging.join(format!("{}.pdb", meta.id)), pdb)?;
         }
@@ -698,7 +709,7 @@ pub fn regenerate_lockfile_at(
         let target_dir = plugins_root.join(id);
         fs::create_dir_all(&target_dir)?;
 
-        let dll_name = format!("{id}.dll");
+        let dll_name = format!("{id}.{}", crate::plugins::PLUGIN_EXT);
         let src_dll = store_path.join(&dll_name);
         let dst_dll = target_dir.join(&dll_name);
         if !src_dll.is_file() {
@@ -1095,7 +1106,7 @@ pub fn remove(server: &Path, id: &str) -> Result<()> {
     if target_dir.is_dir() {
         let _ = fs::remove_dir_all(target_dir);
     }
-    let flat_dll = plugins_install_dir(server).join(format!("{}.dll", actual_id));
+    let flat_dll = plugins_install_dir(server).join(format!("{}.{}", actual_id, crate::plugins::PLUGIN_EXT));
     if flat_dll.is_file() {
         let _ = fs::remove_file(flat_dll);
     }
@@ -1122,7 +1133,7 @@ pub fn repair(server: &Path) -> Result<Vec<String>> {
             continue;
         }
 
-        let dll_path = plugins_root.join(id).join(format!("{id}.dll"));
+        let dll_path = plugins_root.join(id).join(format!("{id}.{}", crate::plugins::PLUGIN_EXT));
         let needs_restore = if !dll_path.is_file() {
             true
         } else {
@@ -1131,7 +1142,7 @@ pub fn repair(server: &Path) -> Result<Vec<String>> {
         };
 
         if needs_restore {
-            let store_dll = store_dir(server).join(id).join(&entry.sha256).join(format!("{id}.dll"));
+            let store_dll = store_dir(server).join(id).join(&entry.sha256).join(format!("{id}.{}", crate::plugins::PLUGIN_EXT));
             if !store_dll.is_file() {
                 return Err(Error::Invalid(format!(
                     "Store image for plugin '{id}' ({}) is missing; cannot repair",
@@ -1583,7 +1594,7 @@ mod tests {
         assert!(reg.plugins["test-plugin"].enabled);
 
         let lock = fs::read_to_string(lockfile_path(server)).unwrap();
-        assert!(lock.contains("test-plugin|test-plugin/test-plugin.dll"));
+        assert!(lock.contains(&format!("test-plugin|test-plugin/{}", artifact_name("test-plugin"))));
 
         // Disable
         set_enabled(server, "test-plugin", false).unwrap();
@@ -1591,7 +1602,7 @@ mod tests {
         assert!(!reg.plugins["test-plugin"].enabled);
 
         let lock = fs::read_to_string(lockfile_path(server)).unwrap();
-        assert!(!lock.contains("test-plugin|test-plugin/test-plugin.dll"));
+        assert!(!lock.contains(&format!("test-plugin|test-plugin/{}", artifact_name("test-plugin"))));
 
         // Re-enable
         set_enabled(server, "test-plugin", true).unwrap();
@@ -1599,7 +1610,7 @@ mod tests {
         assert!(reg.plugins["test-plugin"].enabled);
 
         // Corrupt file and test repair
-        let deployed_dll = plugins_install_dir(server).join("test-plugin/test-plugin.dll");
+        let deployed_dll = plugins_install_dir(server).join("test-plugin").join(artifact_name("test-plugin"));
         fs::write(&deployed_dll, b"corrupted bytes").unwrap();
         let restored = repair(server).unwrap();
         assert_eq!(restored, vec!["test-plugin".to_string()]);
@@ -1978,7 +1989,7 @@ mod tests {
         // Pruning store does NOT delete the version because secondary still uses it!
         let pruned = prune_store(server).unwrap();
         assert!(pruned.is_empty());
-        let store_dll = store_dir(server).join("shared-plugin").join(&sha).join("shared-plugin.dll");
+        let store_dll = store_dir(server).join("shared-plugin").join(&sha).join(artifact_name("shared-plugin"));
         assert!(store_dll.is_file());
 
         // Secondary realm's lockfile is still valid and untouched

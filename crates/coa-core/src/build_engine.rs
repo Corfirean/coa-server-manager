@@ -49,6 +49,87 @@ pub struct ToolchainStatus {
     pub sdk_abi_fingerprint: Option<String>,
     pub ready: bool,
     pub diagnostic_message: String,
+    /// "msvc" (Windows) or "docker-clang" (Linux: modules compile in the plugin builder image).
+    #[serde(default)]
+    pub backend: String,
+    /// Linux: the builder image the realm's SDK names (`name@sha256:...`).
+    #[serde(default)]
+    pub builder_image: Option<String>,
+    /// Linux: the image is already on this computer (otherwise the first build downloads it).
+    #[serde(default)]
+    pub builder_image_present: bool,
+    /// Linux: the docker daemon answers.
+    #[serde(default)]
+    pub docker_ok: bool,
+    /// The compiler plugins are built with, as the SDK names it (`MSVC-19.44.35230.0`, `Clang-21.1.8`).
+    #[serde(default)]
+    pub compiler: Option<String>,
+}
+
+/// Which toolchain compiles modules on this computer.
+pub fn backend_name() -> &'static str {
+    if cfg!(windows) {
+        "msvc"
+    } else if crate::plugin_builder::host_toolchain_requested() {
+        "host-clang"
+    } else {
+        "docker-clang"
+    }
+}
+
+/// Linux: the SDK, Docker and the builder image the SDK names. Docker is the only thing the user installs;
+/// the image is downloaded by the first build.
+fn detect_linux_toolchain(realm_root: Option<&Path>) -> ToolchainStatus {
+    use crate::plugin_builder as pb;
+    let sdk_dir = std::env::var("COA_PLUGIN_SDK_DIR").ok().filter(|p| Path::new(p).join("CoAPluginSDKConfig.cmake").is_file())
+        .or_else(|| realm_root.and_then(realm_sdk_cmake_dir).map(|p| p.to_string_lossy().into_owned()));
+    let sdk_path = sdk_dir.as_deref().map(Path::new);
+    let builder_image = sdk_path.and_then(pb::builder_image);
+    let compiler = sdk_path.and_then(pb::sdk_compiler);
+    let host = pb::host_toolchain_requested();
+    let (docker_ok, builder_image_present) = match (&builder_image, host) {
+        (_, true) => (true, true),
+        (Some(image), false) => pb::image_status(&crate::docker::SystemDocker, image),
+        (None, false) => (pb::image_status(&crate::docker::SystemDocker, "-").0, false),
+    };
+    let cmake_path = if host { which_cmd("cmake") } else { builder_image.clone() };
+    let ninja_path = if host { which_cmd("ninja") } else { builder_image.clone() };
+    let sdk_available = sdk_dir.is_some();
+    let ready = sdk_available && docker_ok && (host || builder_image.is_some());
+    let diagnostic_message = if ready {
+        if builder_image_present || host {
+            "Docker, the module build image and the CoA Plugin SDK for this core are ready.".to_string()
+        } else {
+            "Ready. The first build downloads the module build image (about 1.2 GB).".to_string()
+        }
+    } else {
+        let mut missing = Vec::new();
+        if !docker_ok { missing.push("Docker (the daemon is not running or not installed)"); }
+        if !sdk_available { missing.push("CoA Plugin SDK for this realm's core"); }
+        if sdk_available && builder_image.is_none() && !host { missing.push("a build image named by the SDK (this SDK is not a Linux SDK)"); }
+        format!("Build toolchain incomplete. Missing: {}", missing.join(", "))
+    };
+    ToolchainStatus {
+        msvc_available: false,
+        vcvars64_path: None,
+        msvc_toolset: None,
+        msvc_cl_version: None,
+        required_cl_version: None,
+        cmake_available: host && cmake_path.is_some() || !host && builder_image.is_some(),
+        cmake_path,
+        ninja_available: host && ninja_path.is_some() || !host && builder_image.is_some(),
+        ninja_path,
+        sdk_available,
+        sdk_abi_fingerprint: sdk_dir.as_deref().and_then(|d| sdk_abi_fingerprint(Path::new(d)).ok()),
+        sdk_dir,
+        ready,
+        diagnostic_message,
+        backend: backend_name().into(),
+        builder_image,
+        builder_image_present,
+        docker_ok,
+        compiler,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +316,9 @@ pub fn detect_toolchain() -> ToolchainStatus {
 /// Detects the MSVC toolchain, CMake, Ninja, and the CoA Plugin SDK for `realm_root`'s core.
 /// `COA_PLUGIN_SDK_DIR` overrides the SDK (development only; the build still checks it against the host).
 pub fn detect_toolchain_for(realm_root: Option<&Path>) -> ToolchainStatus {
+    if !cfg!(windows) {
+        return detect_linux_toolchain(realm_root);
+    }
     let installs = visual_studio_installs();
     let ide_tool = |rel: &str| installs.iter().map(|i| i.join(rel)).find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
 
@@ -289,6 +373,7 @@ pub fn detect_toolchain_for(realm_root: Option<&Path>) -> ToolchainStatus {
         format!("Build toolchain incomplete. Missing: {}", missing.join(", "))
     };
 
+    let compiler = msvc_cl_version_for_status(&toolsets, &required_cl_version);
     ToolchainStatus {
         msvc_available,
         vcvars64_path,
@@ -304,7 +389,17 @@ pub fn detect_toolchain_for(realm_root: Option<&Path>) -> ToolchainStatus {
         sdk_dir,
         ready,
         diagnostic_message,
+        backend: backend_name().into(),
+        builder_image: None,
+        builder_image_present: false,
+        docker_ok: false,
+        compiler,
     }
+}
+
+fn msvc_cl_version_for_status(toolsets: &[MsvcToolset], required: &Option<String>) -> Option<String> {
+    required.clone().or_else(|| toolsets.iter().map(|t| t.cl_version.clone()).max_by(|a, b| version_key(a).cmp(&version_key(b))))
+        .map(|v| format!("MSVC-{v}"))
 }
 
 /// One installed MSVC toolset: the vcvars64.bat of its Visual Studio and the toolset directory name.
@@ -728,6 +823,7 @@ fn unparsed_failure(exit_code: i32, logs: &[String], log_path: &Path) -> BuildEr
         101 => "Visual Studio environment (vcvars64) could not be loaded",
         102 => "CMake configuration failed",
         103 => "Compilation or linking failed",
+        125 => "Docker could not run the module build image",
         _ => "Build runner failed",
     };
     let tail: Vec<&str> = logs.iter().map(String::as_str)
@@ -915,15 +1011,16 @@ pub fn build_module_with_bundle(
         }
     }
 
-    let vcvars64 = toolchain.vcvars64_path.unwrap();
+    let msvc = cfg!(windows);
+    let vcvars64 = toolchain.vcvars64_path.clone().unwrap_or_default();
     let dev_cmd = Path::new(&vcvars64).file_name().is_some_and(|n| n.eq_ignore_ascii_case("VsDevCmd.bat"));
     let mut vcvars_ver = if dev_cmd { " -arch=amd64 -host_arch=amd64 -no_logo".to_string() } else { String::new() };
     if let Some(t) = toolchain.msvc_toolset.as_deref() {
         vcvars_ver.push_str(&format!(" -vcvars_ver={}", t));
     }
-    let cmake = toolchain.cmake_path.unwrap();
-    let ninja = toolchain.ninja_path.unwrap();
-    let sdk_dir = toolchain.sdk_dir.unwrap();
+    let cmake = toolchain.cmake_path.clone().unwrap_or_default();
+    let ninja = toolchain.ninja_path.clone().unwrap_or_default();
+    let sdk_dir = toolchain.sdk_dir.clone().unwrap();
 
     let (module_id, display_name, source_commit) = resolve_module_identity(module_source_dir);
     if let Some(reason) = crate::catalogue::is_blocked_repo(&module_id) {
@@ -1069,7 +1166,9 @@ pub fn build_module_with_bundle(
         }
     }
     remove_unstaged(&staging_src, &staged)?;
-    check_dependency_path_lengths(&build_output_dir, Path::new(&sdk_dir))?;
+    if msvc {
+        check_dependency_path_lengths(&build_output_dir, Path::new(&sdk_dir))?;
+    }
     emit_progress("CONFIGURING", 35, &format!(
         "Staged {} source files ({} tree(s)); unchanged files are not recompiled.", source_count, trees.len()), None);
 
@@ -1094,11 +1193,13 @@ coa_add_plugin({safe_target_name}
 target_include_directories({safe_target_name} PRIVATE
 {includes_block}
 )
-target_compile_definitions({safe_target_name} PRIVATE
-  _WIN32_WINNT=0x0601
-  WIN32_LEAN_AND_MEAN
-  NOMINMAX
-)
+if(WIN32)
+  target_compile_definitions({safe_target_name} PRIVATE
+    _WIN32_WINNT=0x0601
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+  )
+endif()
 if(MSVC)
   # /D_USE_MATH_DEFINES= (empty, identical to Define.h's): M_PI for sources that include <cmath> before
   # any core header (Dungeon Clear documents why).
@@ -1108,10 +1209,11 @@ endif()
 
     write_if_changed(&staging_dir.join("CMakeLists.txt"), controlled_cmake.as_bytes())?;
 
-    // 4. Create batch runner executing MSVC + CMake + Ninja with clean English UTF-8 output
-    let ninja_dir = Path::new(&ninja).parent().unwrap_or(Path::new("")).to_string_lossy();
-    let runner_bat = staging_dir.join("run_build.bat");
-    let runner_content = format!(r#"@echo off
+    let (exit_code, stdout, stderr) = if msvc {
+        // 4. Create batch runner executing MSVC + CMake + Ninja with clean English UTF-8 output
+        let ninja_dir = Path::new(&ninja).parent().unwrap_or(Path::new("")).to_string_lossy();
+        let runner_bat = staging_dir.join("run_build.bat");
+        let runner_content = format!(r#"@echo off
 set "VSLANG=1033"
 chcp 65001 > nul
 call "{vcvars64}"{vcvars_ver} > nul 2>&1
@@ -1123,30 +1225,34 @@ if errorlevel 1 exit /b 102
 if errorlevel 1 exit /b 103
 "#, jobs = build_jobs(), vcvars64 = vcvars64, vcvars_ver = vcvars_ver, ninja_dir = ninja_dir, cmake = cmake, staging_dir = clean_path(&staging_dir), build_dir = clean_path(&build_output_dir), sdk_dir = clean_path(Path::new(&sdk_dir)));
 
-    fs::write(&runner_bat, &runner_content)?;
+        fs::write(&runner_bat, &runner_content)?;
 
-    emit_progress("COMPILING", 45, "Compiling C++ sources via MSVC Cl.exe...", None);
+        emit_progress("COMPILING", 45, "Compiling C++ sources via MSVC Cl.exe...", None);
 
-    // 5. Execute build command silently without console popup
-    let mut cmd = Command::new("cmd.exe");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
-    let output = cmd
-        .args(["/c", &runner_bat.to_string_lossy()])
-        .output();
-
-    let (exit_code, stdout, stderr) = match output {
-        Ok(out) => (
-            out.status.code().unwrap_or(-1),
-            decode_msvc_output(&out.stdout),
-            decode_msvc_output(&out.stderr),
-        ),
-        Err(e) => {
-            return Err(Error::Invalid(format!("[PROCESS_ERROR] Failed to run MSVC build runner: {}", e)));
+        // 5. Execute build command silently without console popup
+        let mut cmd = Command::new("cmd.exe");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
         }
+        let output = cmd
+            .args(["/c", &runner_bat.to_string_lossy()])
+            .output();
+
+        let (exit_code, stdout, stderr) = match output {
+            Ok(out) => (
+                out.status.code().unwrap_or(-1),
+                decode_msvc_output(&out.stdout),
+                decode_msvc_output(&out.stderr),
+            ),
+            Err(e) => {
+                return Err(Error::Invalid(format!("[PROCESS_ERROR] Failed to run MSVC build runner: {}", e)));
+            }
+        };
+        (exit_code, stdout, stderr)
+    } else {
+        run_linux_build(&toolchain, realm_root, &staging_dir, &build_output_dir, Path::new(&sdk_dir), &trees, &emit_progress)?
     };
 
     for line in stdout.lines() {
@@ -1161,12 +1267,12 @@ if errorlevel 1 exit /b 103
     // The full log stays next to the build, so a failure can always be read afterwards.
     let _ = fs::write(&log_path, all_logs.join("
 "));
-    let mut errors = parse_msvc_errors(&all_logs);
+    let mut errors = if msvc { parse_msvc_errors(&all_logs) } else { crate::plugin_builder::parse_clang_errors(&all_logs) };
     if exit_code != 0 && errors.is_empty() {
         errors.push(unparsed_failure(exit_code, &all_logs, &log_path));
     }
 
-    let expected_dll_path = build_output_dir.join(format!("{}.dll", safe_target_name));
+    let expected_dll_path = build_output_dir.join(format!("{}.{}", safe_target_name, crate::plugins::PLUGIN_EXT));
     if exit_code != 0 || !expected_dll_path.is_file() {
         let duration = start_time.elapsed().as_secs_f64();
         emit_progress("FAILED", 100, "Compilation or linking failed.", None);
@@ -1200,19 +1306,54 @@ if errorlevel 1 exit /b 103
 
     // 6. Inspect & Qualify generated DLL
     let dll_bytes = fs::read(&expected_dll_path)?;
-    let (machine, is_dll, exports, _) = parse_pe_exports(&dll_bytes)?;
-    if !is_dll || machine != "AMD64 (x86_64)" {
-        return Err(Error::Invalid(format!(
-            "Generated artifact is not a valid 64-bit Windows PE DLL (machine: {}, is_dll: {})",
-            machine, is_dll
-        )));
-    }
+    if msvc {
+        let (machine, is_dll, exports, _) = parse_pe_exports(&dll_bytes)?;
+        if !is_dll || machine != "AMD64 (x86_64)" {
+            return Err(Error::Invalid(format!(
+                "Generated artifact is not a valid 64-bit Windows PE DLL (machine: {}, is_dll: {})",
+                machine, is_dll
+            )));
+        }
 
-    let has_query = exports.iter().any(|e| e.decorated_name == "CoaPluginQuery" || e.decorated_name.contains("CoaPluginQuery"));
-    if !has_query {
-        return Err(Error::Invalid(
-            "Generated DLL is missing required C ABI export 'CoaPluginQuery'".into()
-        ));
+        let has_query = exports.iter().any(|e| e.decorated_name == "CoaPluginQuery" || e.decorated_name.contains("CoaPluginQuery"));
+        if !has_query {
+            return Err(Error::Invalid(
+                "Generated DLL is missing required C ABI export 'CoaPluginQuery'".into()
+            ));
+        }
+    } else {
+        // What the core's loader checks before dlopen, here right after linking, so a missing core export
+        // is named now and not at the next server start.
+        let exports = crate::plugin_builder::host_exports(Path::new(&sdk_dir));
+        let problems = crate::plugin_builder::qualify(&dll_bytes, exports.as_deref());
+        if !problems.is_empty() {
+            let duration = start_time.elapsed().as_secs_f64();
+            emit_progress("FAILED", 100, "The plugin would be refused by the core.", None);
+            return Ok(BuildResult {
+                success: false,
+                module_id,
+                module_name: raw_module_name,
+                display_name,
+                version: "1.0.0".into(),
+                source_commit,
+                package_path: None,
+                dll_path: None,
+                dll_sha256: None,
+                abi_fingerprint: None,
+                duration_seconds: duration,
+                errors: problems,
+                log_output: all_logs,
+                verification_status: Some(VerificationStatus {
+                    l0_static: "PASS".into(),
+                    l1_compile: "PASS".into(),
+                    l2_link: "FAIL".into(),
+                    l3_contract: "NOT_RUN".into(),
+                    l4_engine_boot: "BLOCKED".into(),
+                    l5_gameplay: "GAMEPLAY_NOT_TESTED".into(),
+                    l6_teardown: "NOT_RUN".into(),
+                }),
+            });
+        }
     }
 
     let dll_sha256 = sha256_of_file(&expected_dll_path)?;
@@ -1243,7 +1384,7 @@ if errorlevel 1 exit /b 103
     let store_dir = realm_root.join(".manager").join("plugin-store").join(&module_id).join(version);
     fs::create_dir_all(&store_dir)?;
 
-    let target_dll_name = format!("{}.dll", module_id);
+    let target_dll_name = crate::plugins::artifact_name(&module_id);
     let target_dll_path = store_dir.join(&target_dll_name);
     fs::copy(&expected_dll_path, &target_dll_path)?;
 
@@ -1282,7 +1423,9 @@ if errorlevel 1 exit /b 103
         "dll_sha256": dll_sha256,
         "abi_fingerprint": host_abi_fingerprint,
         "master_loader": canonical_loader,
-        "compiler": toolchain.msvc_cl_version.as_deref().map(|v| format!("MSVC {v} (x64 /MD)")),
+        "compiler": if msvc { toolchain.msvc_cl_version.as_deref().map(|v| format!("MSVC {v} (x64 /MD)")) } else { toolchain.compiler.clone() },
+        "platform": if msvc { "windows-x86_64" } else { "linux-x86_64" },
+        "builder_image": toolchain.builder_image.clone(),
         "built_at_iso": chrono_now_iso(),
         "configs": packaged_confs,
         "sql_files": packaged_sqls,
@@ -1332,6 +1475,40 @@ if errorlevel 1 exit /b 103
             l6_teardown: "READY".into(),
         }),
     })
+}
+
+/// Linux: compiles the staged module in the plugin builder image (or with the host toolchain when
+/// `COA_BUILDER=host`). Every source tree is mounted read-only at its own path.
+fn run_linux_build(
+    toolchain: &ToolchainStatus,
+    realm_root: &Path,
+    staging_dir: &Path,
+    build_dir: &Path,
+    sdk_cmake_dir: &Path,
+    trees: &[(PathBuf, PathBuf)],
+    emit_progress: &dyn Fn(&str, u32, &str, Option<&str>),
+) -> Result<(i32, String, String)> {
+    use crate::plugin_builder as pb;
+    let jobs = build_jobs();
+    if pb::host_toolchain_requested() {
+        emit_progress("COMPILING", 45, "Compiling C++ sources with the host clang (COA_BUILDER=host)...", None);
+        return pb::run_build_on_host(staging_dir, build_dir, sdk_cmake_dir, jobs);
+    }
+    let image = toolchain.builder_image.clone().ok_or_else(|| {
+        Error::Invalid("[TOOLCHAIN_ERROR] The SDK names no build image; it is not a Linux SDK.".into())
+    })?;
+    let docker = crate::docker::SystemDocker;
+    if !toolchain.builder_image_present {
+        emit_progress("PREPARING", 40, "Downloading the module build image (first build only, about 1.2 GB)...", None);
+    }
+    pb::ensure_image(&docker, &image)?;
+    emit_progress("COMPILING", 45, "Compiling C++ sources with clang in the module build image...", None);
+    let mounts: Vec<PathBuf> = trees.iter().map(|(src, _)| src.clone()).collect();
+    let name = format!("coa-build-{}-{}", std::process::id(), sanitize_module_name(&staging_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    let owner = pb::owner_of(realm_root);
+    let args = pb::run_args(&image, &name, owner.as_deref(), staging_dir, build_dir, sdk_cmake_dir, &mounts, jobs);
+    let (code, out) = pb::run_build(&docker, &args)?;
+    Ok((code, out.stdout, out.stderr))
 }
 
 fn chrono_now_iso() -> String {

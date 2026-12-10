@@ -132,7 +132,7 @@ fn build_failure_reason(errors: &[build_engine::BuildErrorDiagnostic]) -> String
 fn stored_build_for(realm_root: &Path, id: &str, host: &str) -> Option<String> {
     let dir = plugins::store_dir(realm_root).join(id);
     fs::read_dir(dir).ok()?.flatten().find_map(|e| {
-        let dll = e.path().join(format!("{id}.dll"));
+        let dll = e.path().join(format!("{id}.{}", crate::plugins::PLUGIN_EXT));
         (crate::provenance::file_abi_fingerprint(&dll).as_deref() == Some(host))
             .then(|| e.file_name().to_string_lossy().into_owned())
     })
@@ -141,7 +141,7 @@ fn stored_build_for(realm_root: &Path, id: &str, host: &str) -> Option<String> {
 fn reuse_stored(realm_root: &Path, id: &str, sha: &str) -> Result<()> {
     let dir = plugins::store_dir(realm_root).join(id).join(sha);
     let meta = plugins::load_store_metadata(realm_root, id, sha)?;
-    let dll = fs::read(dir.join(format!("{id}.dll")))?;
+    let dll = fs::read(dir.join(format!("{id}.{}", crate::plugins::PLUGIN_EXT)))?;
     let mut confs = Vec::new();
     for name in &meta.conf_files {
         if let Ok(bytes) = fs::read(dir.join(name)) {
