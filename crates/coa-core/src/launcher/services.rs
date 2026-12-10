@@ -415,6 +415,31 @@ pub fn force_stop_all(root: &Path, cfg: &Settings, progress: Progress) -> Result
 /// Stop everything of this repack, world first (gracefully through its console), its database last. An extra
 /// world leaves the shared database alone.
 pub fn stop_all(root: &Path, cfg: &Settings, progress: Progress) -> Result<()> {
+    stop_game_services(root, cfg, progress)?;
+    if let Some(database) = state::running(root, "mysql").filter(|_| !cfg.shared_database) {
+        let shutdown = mysql(root, None, Some("shutdown"));
+        if !wait_stopped(&database, 60) {
+            shutdown?;
+            return Err(Error::Invalid("MySQL is still stopping; wait before copying the repack.".into()));
+        }
+    }
+    progress("All services from this repack are stopped. It is safe to move or copy this folder.");
+    Ok(())
+}
+
+/// Stop the world and authserver as [`stop_all`] does, and leave MySQL running for other tools that use it.
+pub fn stop_world(root: &Path, cfg: &Settings, progress: Progress) -> Result<()> {
+    stop_game_services(root, cfg, progress)?;
+    if state::running(root, "mysql").is_some() && !cfg.shared_database {
+        progress("Worldserver and authserver are stopped. MySQL is still running.");
+    } else {
+        progress("Worldserver and authserver are stopped.");
+    }
+    Ok(())
+}
+
+/// World (gracefully through its console), report relay and authserver, in that order.
+fn stop_game_services(root: &Path, cfg: &Settings, progress: Progress) -> Result<()> {
     if let Some(world) = owned_world(root)? {
         if ask_shutdown(root, cfg) {
             progress("Graceful world shutdown requested.");
@@ -455,14 +480,6 @@ pub fn stop_all(root: &Path, cfg: &Settings, progress: Progress) -> Result<()> {
             return Err(Error::Invalid("Authserver did not stop.".into()));
         }
     }
-    if let Some(database) = state::running(root, "mysql").filter(|_| !cfg.shared_database) {
-        let shutdown = mysql(root, None, Some("shutdown"));
-        if !wait_stopped(&database, 60) {
-            shutdown?;
-            return Err(Error::Invalid("MySQL is still stopping; wait before copying the repack.".into()));
-        }
-    }
-    progress("All services from this repack are stopped. It is safe to move or copy this folder.");
     Ok(())
 }
 
