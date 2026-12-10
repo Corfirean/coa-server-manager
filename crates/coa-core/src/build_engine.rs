@@ -1842,12 +1842,21 @@ mod tests {
         if let (Some(sq), Some(dc)) = (var("COA_TEST_SRC_SQUID"), var("COA_TEST_SRC_DC")) { jobs.push(("squid+dungeon-clear", sq, vec![dc])); }
         assert!(!jobs.is_empty(), "no module sources given");
 
+        // COA_TEST_OUT: copy each built plugin there as <module id>.<ext>, for a load check by the host.
+        let out = std::env::var("COA_TEST_OUT").ok().map(PathBuf::from);
         let mut failed = Vec::new();
         for (name, src, bundled) in &jobs {
             let staging = std::env::temp_dir().join(format!("tci-{}", &name[..3]));
             match build_module_with_bundle(src, bundled, &realm_root, Some(&staging), None) {
-                Ok(r) if r.success && r.abi_fingerprint.as_deref() == Some(host_fp.as_str()) =>
-                    eprintln!("OK   {}: {} in {:.0} s", name, r.dll_path.unwrap_or_default(), r.duration_seconds),
+                Ok(r) if r.success && r.abi_fingerprint.as_deref() == Some(host_fp.as_str()) => {
+                    let built = r.dll_path.clone().unwrap_or_default();
+                    eprintln!("OK   {}: {} in {:.0} s", name, built, r.duration_seconds);
+                    if let Some(out) = &out {
+                        fs::create_dir_all(out).unwrap();
+                        let file = crate::plugins::artifact_name(&r.module_id);
+                        fs::copy(&built, out.join(&file)).unwrap();
+                    }
+                }
                 Ok(r) => { eprintln!("FAIL {}: {:?}", name, r.errors); failed.push(*name); }
                 Err(e) => { eprintln!("FAIL {}: {}", name, e); failed.push(*name); }
             }
