@@ -1226,6 +1226,17 @@ endif()
     write_if_changed(&staging_dir.join("CMakeLists.txt"), controlled_cmake.as_bytes())?;
 
     // 4. Create batch runner executing MSVC + CMake + Ninja with clean English UTF-8 output
+    let launcher_arg = std::env::var("COA_COMPILER_LAUNCHER")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && Path::new(s).is_file())
+        .map(|s| {
+            format!(
+                " -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DCMAKE_CXX_COMPILER_LAUNCHER=\"{}\"",
+                clean_path(Path::new(&s))
+            )
+        })
+        .unwrap_or_default();
     let ninja_dir = Path::new(&ninja).parent().unwrap_or(Path::new("")).to_string_lossy();
     let runner_bat = staging_dir.join("run_build.bat");
     let runner_content = format!(r#"@echo off
@@ -1234,11 +1245,11 @@ chcp 65001 > nul
 call "{vcvars64}"{vcvars_ver} > nul 2>&1
 if errorlevel 1 exit /b 101
 set "PATH={ninja_dir};%PATH%"
-"{cmake}" -G Ninja -S "{staging_dir}" -B "{build_dir}" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCoAPluginSDK_DIR="{sdk_dir}"
+"{cmake}" -G Ninja -S "{staging_dir}" -B "{build_dir}" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCoAPluginSDK_DIR="{sdk_dir}"{launcher_arg}
 if errorlevel 1 exit /b 102
 "{cmake}" --build "{build_dir}" -- -j{jobs}
 if errorlevel 1 exit /b 103
-"#, jobs = build_jobs(), vcvars64 = vcvars64, vcvars_ver = vcvars_ver, ninja_dir = ninja_dir, cmake = cmake, staging_dir = clean_path(&staging_dir), build_dir = clean_path(&build_output_dir), sdk_dir = clean_path(Path::new(&sdk_dir)));
+"#, jobs = build_jobs(), vcvars64 = vcvars64, vcvars_ver = vcvars_ver, ninja_dir = ninja_dir, cmake = cmake, staging_dir = clean_path(&staging_dir), build_dir = clean_path(&build_output_dir), sdk_dir = clean_path(Path::new(&sdk_dir)), launcher_arg = launcher_arg);
 
     fs::write(&runner_bat, &runner_content)?;
 

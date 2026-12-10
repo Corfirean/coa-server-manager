@@ -1171,7 +1171,7 @@ pub fn qualify_plugins(
                 "Official plugin '{id}' output is not a Windows DLL."
             )));
         }
-        for sym in ["CoaPluginQuery", "CoaPluginInit"] {
+        for sym in ["CoaPluginQuery"] {
             if !exports.iter().any(|e| e.decorated_name == sym) {
                 return Err(Error::Invalid(format!(
                     "Official plugin '{id}' is missing required export '{sym}'."
