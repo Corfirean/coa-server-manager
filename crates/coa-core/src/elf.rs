@@ -6,6 +6,8 @@
 const SHT_DYNSYM: u32 = 11;
 const SHT_DYNAMIC: u32 = 6;
 const SHT_NOBITS: u32 = 8;
+const SHT_GNU_VERNEED: u32 = 0x6fff_fffe;
+const SHT_GNU_VERSYM: u32 = 0x6fff_ffff;
 const SHN_UNDEF: u16 = 0;
 const STB_GLOBAL: u8 = 1;
 const DT_NULL: i64 = 0;
@@ -123,6 +125,9 @@ pub struct Dynamic {
     pub needed: Vec<String>,
     /// Undefined, non-weak global symbols (sorted, unique): what the object needs from the process.
     pub undefined: Vec<String>,
+    /// Those of `undefined` bound by symbol version to an allowed runtime library (GLIBCXX_*, GLIBC_*,
+    /// CXXABI_*, GCC_*): the loader takes them from that library, not from worldserver.
+    pub runtime: Vec<String>,
     /// Defined global/weak symbols (sorted, unique): what it offers.
     pub defined: Vec<String>,
     /// Reasons the core's loader refuses such an image (RPATH, text relocations).
@@ -155,7 +160,9 @@ pub fn dynamic(bytes: &[u8]) -> Option<Dynamic> {
             return None;
         }
         let (data, strings) = (image.data(symtab)?, image.linked(symtab)?);
-        for sym in data.chunks_exact(24).skip(1) {
+        let versions = runtime_versions(&image);
+        let versym = image.sections.iter().find(|s| s.kind == SHT_GNU_VERSYM).and_then(|s| image.data(s));
+        for (i, sym) in data.chunks_exact(24).enumerate().skip(1) {
             let name = Image::string(strings, u32::from_le_bytes(sym[..4].try_into().unwrap()) as usize)?;
             if name.is_empty() {
                 continue;
@@ -165,17 +172,51 @@ pub fn dynamic(bytes: &[u8]) -> Option<Dynamic> {
             if shndx == SHN_UNDEF {
                 if bind == STB_GLOBAL {
                     out.undefined.push(name.to_owned());
+                    let version = versym.and_then(|v| u16_at(v, i * 2)).map(|v| v & 0x7fff).unwrap_or(0);
+                    if version >= 2 && versions.contains(&version) {
+                        out.runtime.push(name.to_owned());
+                    }
                 }
             } else if bind == STB_GLOBAL || bind == 2 {
                 out.defined.push(name.to_owned());
             }
         }
     }
-    for list in [&mut out.undefined, &mut out.defined] {
+    for list in [&mut out.undefined, &mut out.runtime, &mut out.defined] {
         list.sort_unstable();
         list.dedup();
     }
     Some(out)
+}
+
+/// Version indexes (as used in `.gnu.version`) that `.gnu.version_r` ties to an allowed runtime library.
+fn runtime_versions(image: &Image) -> Vec<u16> {
+    let mut out = Vec::new();
+    let Some(sec) = image.sections.iter().find(|s| s.kind == SHT_GNU_VERNEED) else { return out };
+    let (Some(data), Some(strings)) = (image.data(sec), image.linked(sec)) else { return out };
+    let mut at = 0usize;
+    for _ in 0..256 {
+        let (Some(cnt), Some(file), Some(aux), Some(next)) =
+            (u16_at(data, at + 2), u32_at(data, at + 4), u32_at(data, at + 8), u32_at(data, at + 12))
+        else { break };
+        let allowed = Image::string(strings, file as usize).is_some_and(allowed_needed);
+        let mut a = at + aux as usize;
+        for _ in 0..cnt.min(1024) {
+            let (Some(other), Some(anext)) = (u16_at(data, a + 6), u32_at(data, a + 12)) else { break };
+            if allowed {
+                out.push(other & 0x7fff);
+            }
+            if anext == 0 {
+                break;
+            }
+            a += anext as usize;
+        }
+        if next == 0 {
+            break;
+        }
+        at += next as usize;
+    }
+    out
 }
 
 /// Libraries a plugin may need besides the process: the C/C++ runtimes worldserver itself loads.
@@ -202,6 +243,7 @@ pub fn missing_host_symbols<'a>(plugin: &'a Dynamic, host: &[String]) -> Vec<&'a
         .undefined
         .iter()
         .filter(|s| host.binary_search(s).is_err())
+        .filter(|s| plugin.runtime.binary_search(s).is_err())
         .filter(|s| !is_runtime_symbol(s))
         .map(String::as_str)
         .collect()
@@ -215,6 +257,10 @@ fn is_runtime_symbol(name: &str) -> bool {
         || name.starts_with("_ZNSt")
         || name.starts_with("_ZSt")
         || name.starts_with("_ZNKSt")
+        || name.starts_with("_ZNKRSt")
+        || name.starts_with("_ZNKOSt")
+        || name.starts_with("_ZNRSt")
+        || name.starts_with("_ZNOSt")
         || name.starts_with("_ZTISt")
         || name.starts_with("_ZTVSt")
         || name.starts_with("_ZTSSt")
@@ -345,5 +391,17 @@ pub(crate) mod tests {
             assert!(is_runtime_symbol(s), "{s}");
         }
         assert!(!is_runtime_symbol("_ZN5World8InstanceEv"));
+        // Ref-qualified std members (`str() const&`), as libstdc++ 16 / clang emit them.
+        assert!(is_runtime_symbol("_ZNKRSt7__cxx1115basic_stringbufIcSt11char_traitsIcESaIcEE3strEv"));
+    }
+
+    #[test]
+    fn a_symbol_versioned_by_a_runtime_library_is_not_reported_missing() {
+        let plugin = Dynamic {
+            undefined: vec!["_ZN5World8InstanceEv".into(), "_ZN9__odd_rt3fooEv".into()],
+            runtime: vec!["_ZN9__odd_rt3fooEv".into()],
+            ..Default::default()
+        };
+        assert_eq!(missing_host_symbols(&plugin, &[]), vec!["_ZN5World8InstanceEv"]);
     }
 }

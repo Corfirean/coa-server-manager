@@ -225,7 +225,8 @@ pub fn qualify(bytes: &[u8], host_exports: Option<&[String]>) -> Vec<BuildErrorD
             problems.push(BuildErrorDiagnostic {
                 explanation: Some("The module calls core functions this worldserver build does not contain.".into()),
                 resolution: Some("The core must export them (or the module must stop using them); a newer core may have them.".into()),
-                ..diag("MISSING_HOST_SYMBOLS", format!("{} symbol(s) not exported by worldserver, first: {first}", missing.len()))
+                ..diag("MISSING_HOST_SYMBOLS", format!("{} symbol(s) not exported by worldserver, first: {first}; all: {}",
+                    missing.len(), missing.iter().take(40).copied().collect::<Vec<_>>().join(" ")))
             });
         }
     }

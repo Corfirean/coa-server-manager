@@ -1857,7 +1857,21 @@ mod tests {
                         fs::copy(&built, out.join(&file)).unwrap();
                     }
                 }
-                Ok(r) => { eprintln!("FAIL {}: {:?}", name, r.errors); failed.push(*name); }
+                Ok(r) => {
+                    eprintln!("FAIL {}: {:?}", name, r.errors);
+                    // The compiler's own words around each error, and the whole log next to the plugins.
+                    for (i, line) in r.log_output.iter().enumerate() {
+                        if line.contains("error:") || line.contains("undefined symbol") {
+                            let from = i.saturating_sub(3);
+                            eprintln!("  | {}", r.log_output[from..(i + 6).min(r.log_output.len())].join("\n  | "));
+                        }
+                    }
+                    if let Some(out) = &out {
+                        fs::create_dir_all(out).unwrap();
+                        fs::write(out.join(format!("{}.log", &name[..3])), r.log_output.join("\n")).unwrap();
+                    }
+                    failed.push(*name);
+                }
                 Err(e) => { eprintln!("FAIL {}: {}", name, e); failed.push(*name); }
             }
         }
