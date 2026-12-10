@@ -71,9 +71,10 @@ if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Micr
   "RESULT=bad-signature $($sig.Status)"; exit 0
 }
 $a = @()
+if ($InstallPath) { $InstallPath = $InstallPath.TrimEnd('\') }
 if ($InstallPath -and $NewInstance) { $a += @('--installPath', ('"' + $InstallPath + '"')) }
 elseif ($InstallPath) { $a += @('modify', '--installPath', ('"' + $InstallPath + '"')) }
-$a += @('--wait', '--norestart', '--nocache')
+$a += @('--wait', '--nocache')
 foreach ($c in $Components.Split(',')) { $a += @('--add', $c) }
 try { $p = Start-Process -FilePath $bt -ArgumentList $a -Wait -PassThru } catch { "RESULT=not-started $($_.Exception.Message)"; exit 0 }
 "RESULT=exit $($p.ExitCode)"
@@ -91,6 +92,38 @@ fn needs_separate_instance(modified_existing: bool, installed: bool, toolchain: 
     modified_existing && installed && !toolchain.ready && toolchain.required_cl_version.is_some()
 }
 
+fn build_powershell_args(
+    script: &Path,
+    bootstrapper_dir: &Path,
+    install_path: &str,
+    new_instance: bool,
+) -> Vec<std::ffi::OsString> {
+    use std::ffi::OsString;
+    let mut args: Vec<OsString> = vec![
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-ExecutionPolicy".into(),
+        "Bypass".into(),
+        "-File".into(),
+        script.as_os_str().to_os_string(),
+        "-Dir".into(),
+        bootstrapper_dir.as_os_str().to_os_string(),
+        "-Url".into(),
+        BOOTSTRAPPER_URL.into(),
+        "-Components".into(),
+        COMPONENTS.join(",").into(),
+    ];
+    let trimmed = install_path.trim();
+    if !trimmed.is_empty() {
+        args.push("-InstallPath".into());
+        args.push(trimmed.into());
+    }
+    if new_instance {
+        args.push("-NewInstance".into());
+    }
+    args
+}
+
 /// One run of Microsoft's installer: `(result line, stderr)`. With `new_instance` the instance is installed at
 /// `install_path` as a separate one next to the existing Build Tools; otherwise `install_path` is modified.
 fn run_installer(install_path: &str, new_instance: bool) -> Result<(String, String)> {
@@ -99,13 +132,7 @@ fn run_installer(install_path: &str, new_instance: bool) -> Result<(String, Stri
     let script = dir.join("install-build-tools.ps1");
     std::fs::write(&script, SCRIPT)?;
     let mut cmd = Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
-        .args(["-Dir"]).arg(dir.join("bootstrapper"))
-        .args(["-Url", BOOTSTRAPPER_URL, "-InstallPath", install_path, "-Components", &COMPONENTS.join(",")]);
-    if new_instance {
-        cmd.arg("-NewInstance");
-    }
+    cmd.args(build_powershell_args(&script, &dir.join("bootstrapper"), install_path, new_instance));
     hide_window(&mut cmd);
     let out = cmd.output()?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -149,6 +176,7 @@ fn interpret(result: &str, stderr: &str) -> (bool, bool, String) {
         ("exit", "3010") => (true, true, "Visual Studio Build Tools are installed; Windows needs a restart before modules can be built.".into()),
         ("exit", "1602") | ("exit", "1223") => (false, false, "The installation was cancelled.".into()),
         ("exit", "8006") => (false, false, "Close Visual Studio and its installer, then try again.".into()),
+        ("exit", "87") => (false, false, "The Visual Studio installer rejected its parameters (code 87). Check %TEMP%\\dd_bootstrapper_*.log for details.".into()),
         ("exit", code) => (false, false, format!("The Visual Studio installer stopped with code {code}.")),
         ("bad-signature", s) => (false, false, format!("The downloaded installer is not signed by Microsoft ({s}); it was deleted and not run.")),
         ("download-failed", why) => (false, false, format!("The Visual Studio installer could not be downloaded: {why}")),
@@ -190,5 +218,30 @@ mod tests {
     fn the_components_name_the_pinned_toolset() {
         assert!(COMPONENTS.iter().any(|c| c.contains("VC.14.44")));
         assert!(BOOTSTRAPPER_URL.starts_with("https://aka.ms/vs/18/stable/"));
+    }
+
+    #[test]
+    fn interactive_script_omits_norestart_and_trims_trailing_slash() {
+        assert!(!SCRIPT.contains("--norestart"), "interactive UI mode rejects --norestart with exit code 87");
+        assert!(SCRIPT.contains("TrimEnd('\\')"));
+    }
+
+    #[test]
+    fn powershell_args_omit_empty_install_path() {
+        let args = build_powershell_args(Path::new("s.ps1"), Path::new("bs"), "", false);
+        assert!(!args.iter().any(|a| a == "-InstallPath"));
+        assert!(!args.iter().any(|a| a == "-NewInstance"));
+
+        let args = build_powershell_args(Path::new("s.ps1"), Path::new("bs"), "C:\\BT", true);
+        assert!(args.windows(2).any(|w| w[0] == "-InstallPath" && w[1] == "C:\\BT"));
+        assert!(args.iter().any(|a| a == "-NewInstance"));
+    }
+
+    #[test]
+    fn exit_87_reports_parameter_error_and_log_hint() {
+        let (installed, restart, msg) = interpret("exit 87", "");
+        assert!(!installed);
+        assert!(!restart);
+        assert!(msg.contains("87") && msg.contains("dd_bootstrapper"));
     }
 }
