@@ -506,15 +506,43 @@ pub enum DatabaseAccess {
     OnlyIfRunning,
 }
 
-/// The update packages are those of the Windows repack (executables, a bundled MySQL, a launcher): applying one to a Docker
-/// server would put Windows files in a Linux server folder. Updating a Docker server is separate work.
-fn refuse_for_docker(root: &Path) -> Result<()> {
+/// The platform a server runs on: a Docker server is a Linux one, every other server a Windows repack.
+fn server_platform(root: &Path) -> &'static str {
     if crate::docker::is_docker(root) {
-        return Err(Error::Invalid(
-            "Updates are not available for Docker servers yet.".into(),
-        ));
+        "linux-x86_64"
+    } else {
+        "windows-x86_64"
     }
-    Ok(())
+}
+
+/// The platform an update package is built for: its compatibility record, else the core it carries.
+fn package_platform(m: &Manifest) -> Option<&str> {
+    if let Some(c) = &m.compatibility {
+        return Some(c.platform.as_str());
+    }
+    let has = |path: &str| m.files.iter().any(|f| f.path == path);
+    match (has("Core/worldserver.exe"), has("Core/worldserver")) {
+        (true, false) => Some("windows-x86_64"),
+        (false, true) => Some("linux-x86_64"),
+        _ => None,
+    }
+}
+
+/// A Windows package would put Windows executables, a bundled MySQL and a launcher into a Linux server folder,
+/// and a Linux package Linux binaries into a repack. A Docker server takes only a package that says it is a
+/// Linux one; a repack refuses only a package that says it is not for Windows.
+fn refuse_wrong_platform(root: &Path, m: &Manifest) -> Result<()> {
+    let server = server_platform(root);
+    match package_platform(m) {
+        Some(package) if package == server => Ok(()),
+        Some(package) => Err(Error::Invalid(format!(
+            "This update is built for {package}, but this server runs on {server}."
+        ))),
+        None if server == "linux-x86_64" => Err(Error::Invalid(
+            "This update does not say it is built for Linux; a Docker server takes Linux packages only.".into(),
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Describe the update; a managed launcher may need a one-time authenticated payload check.
@@ -543,10 +571,10 @@ pub fn preview_with(
     resolutions: &BTreeMap<String, Resolution>,
     access: DatabaseAccess,
 ) -> Result<Preview> {
-    refuse_for_docker(root)?;
     let meta_dir = crate::registry::metadata_dir_for(root)?;
     let observed_version = MetaDir::open(&meta_dir)?.1.core.version;
     let (m, _) = fetch_manifest(source, trusted_key)?;
+    refuse_wrong_platform(root, &m)?;
     let _lock = operation_lock_for(&meta_dir, "checking updates", true)?;
     ensure_recovered(&meta_dir)?;
     let (_, current_meta) = MetaDir::open(&meta_dir)?;
@@ -717,7 +745,6 @@ fn step(report: &dyn Fn(&str, u8), name: &str, pct: u8) {
 /// Run the whole update. On failure before the new build is validated the files are rolled back automatically;
 /// a build that is applied but unhealthy is left in `NeedsDecision` so the owner chooses.
 pub fn apply(p: &Params, report: &dyn Fn(&str, u8)) -> Result<Outcome> {
-    refuse_for_docker(p.root)?;
     let (root, meta_dir) = (p.root, p.meta_dir);
     let _lock = operation_lock(meta_dir)?;
     ensure_recovered(meta_dir)?;
@@ -726,6 +753,7 @@ pub fn apply(p: &Params, report: &dyn Fn(&str, u8)) -> Result<Outcome> {
 
     step(report, "Checking the update", 2);
     let (m, manifest_bytes) = fetch_manifest(&p.source, p.trusted_key)?;
+    refuse_wrong_platform(root, &m)?;
     tracing::info!(root = %root.display(), from_version = ?meta.core.version, to_version = %m.version, migrations = m.migrations.len(), "server update selected");
     check_manifest(&m)?;
     reject_downgrade(&meta, &m)?;
@@ -1334,7 +1362,6 @@ fn restore_files(root: &Path, before: &Path, txn: &mut Txn) -> Result<()> {
 
 /// Restore the database recovery point first, then restore binaries and configuration.
 pub fn rollback(root: &Path, meta_dir: &Path, id: &str, env: &dyn Env) -> Result<Txn> {
-    refuse_for_docker(root)?;
     let _lock = operation_lock(meta_dir)?;
     let mut txn = load(meta_dir, id)?;
     if matches!(txn.state, State::Committed | State::RolledBack) {
@@ -2147,6 +2174,59 @@ fn verify_database_identities(
 }
 
 #[cfg(test)]
+mod platform_gate {
+    use super::*;
+
+    fn manifest(core_file: Option<&str>, platform: Option<&str>) -> Manifest {
+        let files = core_file
+            .map(|p| format!(r#"{{"path":"{p}","sha256":"{}","size":3,"owner":"core","policy":"replace"}}"#, "b".repeat(64)))
+            .unwrap_or_default();
+        let mut m = Manifest::parse(
+            format!(
+                r#"{{"schema":1,"kind":"update","version":"0.4.1","core":{{"commit":"{c}"}},"bots":{{"commit":null}},
+                "builtAt":"2026-09-30T00:00:00Z","minManagerVersion":"0.1.0","files":[{files}],"migrations":[],"archive":null}}"#,
+                c = "a".repeat(40)
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        m.compatibility = platform.map(|p| crate::manifest::Compatibility {
+            schema: 1,
+            platform: p.into(),
+            core_commit: "a".repeat(40),
+            module_commits: Default::default(),
+            source_databases: Default::default(),
+            client_patch_version: "1.5.1".into(),
+            source_versions: vec!["0.4.0".into()],
+        });
+        m
+    }
+
+    #[test]
+    fn a_server_takes_only_packages_of_its_own_platform() {
+        let repack = tempfile::tempdir().unwrap();
+        let docker = tempfile::tempdir().unwrap();
+        fs::create_dir_all(docker.path().join("Settings")).unwrap();
+        fs::write(docker.path().join(crate::docker::MARKER), b"{}").unwrap();
+        let (r, d) = (repack.path(), docker.path());
+
+        let linux = manifest(Some("Core/worldserver"), Some("linux-x86_64"));
+        let windows = manifest(Some("Core/worldserver.exe"), Some("windows-x86_64"));
+        assert!(refuse_wrong_platform(d, &linux).is_ok());
+        assert!(refuse_wrong_platform(d, &windows).is_err());
+        assert!(refuse_wrong_platform(r, &windows).is_ok());
+        assert!(refuse_wrong_platform(r, &linux).is_err());
+
+        // Without a compatibility record the core decides; with neither, only a repack accepts it.
+        assert!(refuse_wrong_platform(d, &manifest(Some("Core/worldserver"), None)).is_ok());
+        assert!(refuse_wrong_platform(d, &manifest(Some("Core/worldserver.exe"), None)).is_err());
+        assert!(refuse_wrong_platform(d, &manifest(None, None)).is_err());
+        assert!(refuse_wrong_platform(r, &manifest(None, None)).is_ok());
+        assert!(refuse_wrong_platform(r, &manifest(Some("Core/worldserver"), None)).is_err());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::package::{build, BuildOptions};
@@ -2561,9 +2641,9 @@ mod tests {
             &BTreeMap::new(),
         )
         .unwrap_err();
-        assert!(err.to_string().contains("Docker"), "{err}");
+        assert!(err.to_string().contains("runs on linux-x86_64"), "{err}");
         let err = run(&w, &Fake::ok(), BTreeMap::new(), None).unwrap_err();
-        assert!(err.to_string().contains("Docker"), "{err}");
+        assert!(err.to_string().contains("runs on linux-x86_64"), "{err}");
         assert!(rollback(&w.root, &w.meta, "any", &Fake::ok()).is_err());
         assert_eq!(
             read(&w, "Core/worldserver.exe"),
