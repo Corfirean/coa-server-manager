@@ -151,7 +151,14 @@ fn run_inner_mode(
     }
     if crate::docker::is_docker(&root) {
         prepare_headless_world(&root, verb)?;
-        return crate::docker::run(&root, verb);
+        let outcome = crate::docker::run(&root, verb)?;
+        // Containers are not started by the launcher: put the event choices back now, for the next restart.
+        if outcome.ok && matches!(verb, Verb::StartAll | Verb::StartWorld) {
+            if let Err(error) = crate::events::reapply_all(&root) {
+                tracing::warn!(%error, "the in-game event settings could not be applied");
+            }
+        }
+        return Ok(outcome);
     }
     if verb == Verb::StopAll && !force {
         crate::multiworld::stop(&root)?;

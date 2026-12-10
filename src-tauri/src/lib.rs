@@ -1424,6 +1424,43 @@ async fn mysql_custom_save(
 }
 
 #[tauri::command]
+async fn events_view(
+    state: State<'_, AppState>,
+    id: String,
+    realm: coa_core::realms::Mode,
+) -> std::result::Result<coa_core::events::View, UiError> {
+    let root = path_of(&state, &id)?;
+    blocking(move || coa_core::events::view(&root, realm)).await
+}
+
+#[tauri::command]
+async fn event_choice(
+    state: State<'_, AppState>,
+    id: String,
+    realm: coa_core::realms::Mode,
+    event: u16,
+    choice: coa_core::events::Choice,
+) -> std::result::Result<coa_core::events::Effect, UiError> {
+    let root = path_of(&state, &id)?;
+    let _guard = BusyGuard::acquire(&state, &id)?;
+    blocking(move || coa_core::events::set(&root, realm, event, choice)).await
+}
+
+/// Start or stop an event in the running world, until its next restart.
+#[tauri::command]
+async fn event_run(
+    state: State<'_, AppState>,
+    id: String,
+    realm: coa_core::realms::Mode,
+    event: u16,
+    start: bool,
+) -> std::result::Result<bool, UiError> {
+    let root = path_of(&state, &id)?;
+    let _guard = BusyGuard::acquire(&state, &id)?;
+    blocking(move || coa_core::events::run_now(&root, realm, event, start)).await
+}
+
+#[tauri::command]
 async fn realm_names(
     state: State<'_, AppState>,
     id: String,
@@ -3253,6 +3290,9 @@ pub fn run() {
             realm_select,
             realm_simultaneous,
             realm_with_reborn,
+            events_view,
+            event_choice,
+            event_run,
             realm_names,
             realm_rename,
             mysql_custom,

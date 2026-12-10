@@ -133,6 +133,12 @@ pub fn start_world(root: &Path, cfg: &Settings, offset: i32, supervisor: &Superv
     ensure_free(cfg.world_port, progress)?;
     ensure_free(cfg.ra_port, progress)?;
     squid::prepare_playerbots(root, cfg.mysql_port, &|sql| mysql(root, Some(sql), None), progress)?;
+    // The owner's event choices; a server update or a restore may have written the rows again. Never stops a start.
+    match crate::events::reapply_for_start(&|sql| mysql(root, Some(sql), None), root, cfg.realm.id) {
+        Ok(0) => {}
+        Ok(changed) => progress(&format!("Restored your settings of {changed} in-game events.")),
+        Err(error) => progress(&format!("Your in-game event settings could not be applied: {error}")),
+    }
     progress("Starting worldserver and its bug-report relay...");
     let _ = std::fs::remove_file(stop_relay_flag(root));
     let offset_text = offset.to_string();

@@ -92,6 +92,13 @@ export interface Human {
   actions: string[];
 }
 
+export type EventChoice = "calendar" | "off" | "always";
+export type EventGroup = "holidays" | "darkmoon" | "battlegrounds" | "world" | "coa";
+export interface GameEvent { id: number; name: string; group: EventGroup; choice: EventChoice; canForce: boolean; canRestore: boolean }
+export interface EventsView { events: GameEvent[]; worldRunning: boolean; active: number[] }
+/** `nextStart`: the world is stopped; `now`: the running world already follows; `restart`: it needs a restart. */
+export type EventEffect = "nextstart" | "now" | "restart";
+
 export interface DriverOutcome {
   ok: boolean;
   exit_code: number | null;
@@ -603,6 +610,10 @@ export const api = {
   deleteAllCompanions: (id: string, realm?: RealmMode) => invoke<{ count: number }>("companions_delete_all", { id, realm: realm ?? null }),
   loginAllCompanions: (id: string, realm?: RealmMode) => invoke<string>("companions_login_all", { id, realm: realm ?? null }),
   spawnBotFleet: (id: string, race: number, level: number, realm?: RealmMode) => invoke<string>("companions_spawn_fleet", { id, race, level, realm: realm ?? null }),
+  events: (id: string, realm: RealmMode) => invoke<EventsView>("events_view", { id, realm }),
+  eventChoice: (id: string, realm: RealmMode, event: number, choice: EventChoice) =>
+    invoke<EventEffect>("event_choice", { id, realm, event, choice }),
+  eventRun: (id: string, realm: RealmMode, event: number, start: boolean) => invoke<boolean>("event_run", { id, realm, event, start }),
   openLink: (url: string) => invoke<void>("open_link", { url }),
   performance: (id: string) => invoke<Performance | null>("get_performance", { id }),
   companionSizes: () => invoke<CompanionSizes>("companion_sizes"),
