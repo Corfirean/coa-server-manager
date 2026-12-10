@@ -11,6 +11,8 @@
 //!   coa-release verify      --dir DIR        (against the public keys built into this tool)
 //!   coa-release derive-preview --stable DIR --core DIR --recommended FILE --version X --core-commit SHA
 //!                           --min-manager-version X --out DIR   (Modules Preview update from a stable update)
+//!   coa-release qualify-plugins --tree DIR --bots DIR --scaling DIR --squid DIR --dungeon-clear DIR
+//!                           [--staging DIR] [--report FILE]
 //!   coa-release public-key                   (public half of the signing key, to embed in the app)
 
 use std::collections::HashMap;
@@ -119,6 +121,25 @@ fn run() -> Result<(), String> {
             coa_core::fsx::atomic_write_json(&PathBuf::from(need(&a, "report")?), &report)
                 .map_err(e)?;
             println!("Manager upgrade transaction passed isolated qualification");
+        }
+        "qualify-plugins" => {
+            let staging = a
+                .get("staging")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| std::env::temp_dir().join("coa-qualify-plugins"));
+            let report = coa_core::release_schema::qualify_plugins(
+                &PathBuf::from(need(&a, "tree")?),
+                &PathBuf::from(need(&a, "bots")?),
+                &PathBuf::from(need(&a, "scaling")?),
+                &PathBuf::from(need(&a, "squid")?),
+                &PathBuf::from(need(&a, "dungeon-clear")?),
+                &staging,
+            )
+            .map_err(e)?;
+            if let Some(out) = a.get("report") {
+                coa_core::fsx::atomic_write_json(&PathBuf::from(out), &report).map_err(e)?;
+            }
+            println!("Official plugins built and verified against the exported SDK");
         }
         "qualify-startup" => {
             coa_core::release_schema::validate_startup(

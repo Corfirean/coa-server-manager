@@ -12,9 +12,16 @@ use std::path::Path;
 
 const MARKER: &str = ".release-schema-fixture";
 
-struct QualificationEnv<'a>(crate::update::RepackEnv<'a>);
+struct QualificationEnv<'a>(crate::update::RepackEnv<'a>, bool);
 
 impl crate::update::Env for QualificationEnv<'_> {
+    fn rebuild_plugins(&self, report: &dyn Fn(&str, &str)) -> Vec<crate::rebuild::ModuleRebuild> {
+        if self.1 {
+            self.0.rebuild_plugins(report)
+        } else {
+            Vec::new()
+        }
+    }
     fn activate(&self) -> Result<()> {
         Ok(())
     }
@@ -55,12 +62,42 @@ impl crate::update::Env for QualificationEnv<'_> {
     // Health checks use the normal private validation; qualification never opens game ports after commit.
 }
 
+fn ensure_no_disabled_plugins(modules: &[crate::rebuild::ModuleRebuild]) -> Result<()> {
+    let disabled: Vec<String> = modules
+        .iter()
+        .filter_map(|m| match m {
+            crate::rebuild::ModuleRebuild::Disabled { id, reason, .. } => {
+                Some(format!("{id}: {reason}"))
+            }
+            _ => None,
+        })
+        .collect();
+    if !disabled.is_empty() {
+        return Err(Error::Invalid(format!(
+            "Upgrade qualification failed because official plugins were disabled: {}",
+            disabled.join("; ")
+        )));
+    }
+    Ok(())
+}
+
 pub fn qualify_upgrade(
     base: &Path,
     source: &Path,
     candidate: &Path,
     fixture: &Path,
     trusted_key: &str,
+) -> Result<serde_json::Value> {
+    qualify_upgrade_inner(base, source, candidate, fixture, trusted_key, true)
+}
+
+fn qualify_upgrade_inner(
+    base: &Path,
+    source: &Path,
+    candidate: &Path,
+    fixture: &Path,
+    trusted_key: &str,
+    verify_plugins: bool,
 ) -> Result<serde_json::Value> {
     use crate::update::Env;
     if !cfg!(windows) {
@@ -124,10 +161,13 @@ pub fn qualify_upgrade(
         .map(|file| (file.path.clone(), file.sha256.clone()))
         .collect();
     crate::registry::MetaDir::create(fixture, &meta)?;
-    let env = QualificationEnv(crate::update::RepackEnv {
-        root: fixture,
-        meta_dir: &metadata,
-    });
+    let env = QualificationEnv(
+        crate::update::RepackEnv {
+            root: fixture,
+            meta_dir: &metadata,
+        },
+        verify_plugins,
+    );
     let apply = |package: &Path| -> Result<()> {
         let outcome = crate::update::apply(
             &crate::update::Params {
@@ -146,6 +186,9 @@ pub fn qualify_upgrade(
             return Err(Error::Invalid(
                 "Upgrade qualification did not commit.".into(),
             ));
+        }
+        if verify_plugins {
+            ensure_no_disabled_plugins(&outcome.modules)?;
         }
         env.ensure_stopped()
     };
@@ -190,7 +233,7 @@ pub fn compose_install(
     fixture: &Path,
     trusted_key: &str,
 ) -> Result<()> {
-    qualify_upgrade(base, base, candidate, fixture, trusted_key)?;
+    qualify_upgrade_inner(base, base, candidate, fixture, trusted_key, false)?;
     let fixture = fsx::canonicalize_lenient(fixture)?;
     let (_, bytes) =
         pkgsource::fetch_manifest(&pkgsource::Source::Dir(candidate.into()), trusted_key)?;
@@ -294,10 +337,13 @@ pub fn qualify_install_against(
         &|_| {},
     )?;
     let metadata = crate::registry::metadata_dir_for(&fixture)?;
-    let env = QualificationEnv(crate::update::RepackEnv {
-        root: &fixture,
-        meta_dir: &metadata,
-    });
+    let env = QualificationEnv(
+        crate::update::RepackEnv {
+            root: &fixture,
+            meta_dir: &metadata,
+        },
+        false,
+    );
     env.validate()?;
     env.ensure_stopped()?;
     crate::mysql_snapshot::stop(&fixture)?;
@@ -951,4 +997,131 @@ mod tests {
         sign();
         assert!(verify_upgrade_fixture(&out, &public).is_err());
     }
+
+    #[test]
+    fn upgrade_qualification_rejects_disabled_plugins() {
+        use crate::rebuild::ModuleRebuild;
+        ensure_no_disabled_plugins(&[
+            ModuleRebuild::UpToDate { id: "a".into() },
+            ModuleRebuild::Reused { id: "b".into() },
+            ModuleRebuild::Rebuilt { id: "c".into(), seconds: 2 },
+            ModuleRebuild::Installed { id: "d".into(), seconds: 3 },
+        ])
+        .unwrap();
+        let err = ensure_no_disabled_plugins(&[
+            ModuleRebuild::Installed { id: "content-scaling".into(), seconds: 1 },
+            ModuleRebuild::Disabled {
+                id: "companions".into(),
+                reason: "compile failed".into(),
+                also: vec![],
+            },
+        ])
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("companions") && err.contains("compile failed"), "{err}");
+    }
+}
+
+pub fn qualify_plugins(
+    tree: &Path,
+    bots: &Path,
+    scaling: &Path,
+    squid: &Path,
+    dungeon_clear: &Path,
+    staging_root: &Path,
+) -> Result<serde_json::Value> {
+    if !cfg!(windows) {
+        return Err(Error::Invalid(
+            "Plugin SDK qualification requires Windows.".into(),
+        ));
+    }
+    let host_fp = crate::provenance::realm_host_fingerprint(tree).ok_or_else(|| {
+        Error::Invalid(format!(
+            "The plugin host at '{}' has no ABI fingerprint.",
+            tree.display()
+        ))
+    })?;
+    let tc = crate::build_engine::detect_toolchain_for(Some(tree));
+    if !tc.ready || tc.msvc_cl_version != tc.required_cl_version {
+        return Err(Error::Invalid(format!(
+            "Plugin qualification toolchain mismatch: {} (installed: {:?}, required: {:?})",
+            tc.diagnostic_message, tc.msvc_cl_version, tc.required_cl_version
+        )));
+    }
+
+    let specs = [
+        ("companions", bots, vec![]),
+        (
+            "content-scaling",
+            scaling,
+            vec![
+                scaling.join("content-packs/mod-coa-tbc-content"),
+                scaling.join("content-packs/mod-coa-wotlk-content"),
+            ],
+        ),
+        ("playerbots", squid, vec![dungeon_clear.to_path_buf()]),
+    ];
+
+    let mut plugins = Vec::new();
+    for (id, source, bundled) in specs {
+        let staging = staging_root.join(id);
+        let _ = fs::remove_dir_all(&staging);
+        let res = crate::build_engine::build_module_with_bundle(
+            source,
+            &bundled,
+            tree,
+            Some(&staging),
+            None,
+        )?;
+        if !res.success {
+            return Err(Error::Invalid(format!(
+                "Official plugin '{id}' failed to compile against the exported SDK: {:?}",
+                res.errors
+            )));
+        }
+        if res.abi_fingerprint.as_deref() != Some(host_fp.as_str()) {
+            return Err(Error::Invalid(format!(
+                "Official plugin '{id}' ABI fingerprint {:?} differs from host {host_fp}.",
+                res.abi_fingerprint
+            )));
+        }
+        let dll_path = res.dll_path.as_deref().map(Path::new).ok_or_else(|| {
+            Error::Invalid(format!("Official plugin '{id}' produced no DLL path."))
+        })?;
+        if !dll_path.is_file() {
+            return Err(Error::Invalid(format!(
+                "Official plugin '{id}' DLL missing at '{}'.",
+                dll_path.display()
+            )));
+        }
+        let bytes = fs::read(dll_path)?;
+        let (_machine, is_dll, exports, _fp) = crate::provenance::parse_pe_exports(&bytes)?;
+        if !is_dll {
+            return Err(Error::Invalid(format!(
+                "Official plugin '{id}' output is not a Windows DLL."
+            )));
+        }
+        for sym in ["CoaPluginQuery", "CoaPluginInit"] {
+            if !exports.iter().any(|e| e.decorated_name == sym) {
+                return Err(Error::Invalid(format!(
+                    "Official plugin '{id}' is missing required export '{sym}'."
+                )));
+            }
+        }
+        plugins.push(serde_json::json!({
+            "id": id,
+            "moduleId": res.module_id,
+            "dllSha256": res.dll_sha256,
+            "abiFingerprint": res.abi_fingerprint,
+            "durationSeconds": res.duration_seconds,
+        }));
+    }
+
+    Ok(serde_json::json!({
+        "schema": 1,
+        "result": "passed",
+        "hostFingerprint": host_fp,
+        "compiler": tc.msvc_cl_version,
+        "plugins": plugins,
+    }))
 }
