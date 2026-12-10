@@ -1,0 +1,71 @@
+name: p8-update-e2e
+# THROW-AWAY (branch ci/p8-update-e2e only): AppImage self-update N -> N+1 through a local http manifest, close path.
+on:
+  push:
+    branches: ['ci/p8-update-e2e']
+permissions:
+  contents: read
+  actions: read
+env:
+  N_RUN: '48490074789'
+  N1_RUN: '48490081916'
+jobs:
+  e2e:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Runtime + X tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libfuse2 xvfb xdotool wmctrl openbox imagemagick
+      - name: Download N and N+1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$N_RUN"  -R "$GITHUB_REPOSITORY" -n preview-linux-0.9.20 -D n
+          gh run download "$N1_RUN" -R "$GITHUB_REPOSITORY" -n preview-release-0.9.21-p8test.1 -D n1
+          mkdir -p srv out
+          cp n1/*.AppImage n1/*.AppImage.sig srv/
+          python3 - <<'PY'
+          import json, glob, os
+          m = json.load(open('n1/latest.json'))
+          img = os.path.basename(glob.glob('srv/*.AppImage')[0])
+          m['platforms'] = {'linux-x86_64': {'signature': m['platforms']['linux-x86_64']['signature'], 'url': 'http://127.0.0.1:8765/' + img}}
+          json.dump(m, open('srv/latest.json', 'w'), indent=2)
+          print(json.dumps(m, indent=2)[:600])
+          PY
+          cp n/*.AppImage app.AppImage && chmod +x app.AppImage
+          sha256sum app.AppImage srv/*.AppImage | tee out/before.txt
+      - name: N downloads N+1 and installs it on close
+        run: |
+          (cd srv && python3 -m http.server 8765 --bind 127.0.0.1 > ../out/http.log 2>&1) &
+          cat > e2e.sh <<'SH'
+          set -u
+          openbox >/dev/null 2>&1 &
+          sleep 2
+          ./app.AppImage > out/n.log 2>&1 & pid=$!
+          for i in $(seq 1 120); do grep -q 'GET /CSM' out/http.log && break; kill -0 $pid || { echo "N exited early"; exit 1; }; sleep 1; done
+          grep -q 'GET /CSM' out/http.log || { echo "N never downloaded the update"; cat out/http.log; exit 1; }
+          echo "download started after ${i}s"; sleep 15
+          import -window root out/n-ready.png
+          wmctrl -l
+          wmctrl -c 'CSM Modules Preview'
+          for i in $(seq 1 60); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          kill -0 $pid 2>/dev/null && { echo "N did not exit after close"; exit 1; }
+          echo "N exited ${i}s after close"
+          new=$(sha256sum app.AppImage | cut -d' ' -f1); want=$(sha256sum srv/*.AppImage | cut -d' ' -f1)
+          echo "app.AppImage now $new, N+1 is $want"
+          [ "$new" = "$want" ] || { echo "AppImage was NOT replaced"; exit 1; }
+          ./app.AppImage > out/n1.log 2>&1 & pid=$!
+          for i in $(seq 1 90); do xdotool search --onlyvisible --name '^CSM Modules Preview$' >/dev/null 2>&1 && break; sleep 1; done
+          sleep 15; kill -0 $pid || { echo "N+1 exited"; exit 1; }
+          import -window root out/n1-running.png
+          kill $pid; echo E2E-OK
+          SH
+          xvfb-run -a -s '-screen 0 1280x800x24' bash e2e.sh
+          cat out/http.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p8-update-e2e
+          path: out/*
