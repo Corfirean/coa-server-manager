@@ -127,13 +127,18 @@ fn run() -> Result<(), String> {
                 .get("staging")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| std::env::temp_dir().join("coa-qualify-plugins"));
+            let bots = a.get("bots").map(PathBuf::from);
+            let scaling = a.get("scaling").map(PathBuf::from);
+            let squid = a.get("squid").map(PathBuf::from);
+            let dungeon_clear = a.get("dungeon-clear").map(PathBuf::from);
             let report = coa_core::release_schema::qualify_plugins(
                 &PathBuf::from(need(&a, "tree")?),
-                &PathBuf::from(need(&a, "bots")?),
-                &PathBuf::from(need(&a, "scaling")?),
-                &PathBuf::from(need(&a, "squid")?),
-                &PathBuf::from(need(&a, "dungeon-clear")?),
+                bots.as_deref(),
+                scaling.as_deref(),
+                squid.as_deref(),
+                dungeon_clear.as_deref(),
                 &staging,
+                a.get("only").map(String::as_str),
             )
             .map_err(e)?;
             if let Some(out) = a.get("report") {

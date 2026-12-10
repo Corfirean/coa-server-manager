@@ -1020,16 +1020,98 @@ mod tests {
         .to_string();
         assert!(err.contains("companions") && err.contains("compile failed"), "{err}");
     }
+
+    #[test]
+    fn plugin_selection_defaults_dedups_and_rejects_unknown() {
+        assert_eq!(
+            parse_plugin_selection(None).unwrap(),
+            vec!["companions", "content-scaling", "playerbots"]
+        );
+        assert_eq!(
+            parse_plugin_selection(Some("  ")).unwrap(),
+            vec!["companions", "content-scaling", "playerbots"]
+        );
+        assert_eq!(
+            parse_plugin_selection(Some("companions, content-scaling, companions")).unwrap(),
+            vec!["companions", "content-scaling"]
+        );
+        assert_eq!(
+            parse_plugin_selection(Some("playerbots")).unwrap(),
+            vec!["playerbots"]
+        );
+        let err = parse_plugin_selection(Some("companions,unknown-plugin")).unwrap_err().to_string();
+        assert!(err.contains("unknown-plugin"), "{err}");
+    }
+}
+
+pub fn parse_plugin_selection(raw: Option<&str>) -> Result<Vec<&'static str>> {
+    const ALL: [&str; 3] = ["companions", "content-scaling", "playerbots"];
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(ALL.to_vec());
+    };
+    let mut selected = Vec::new();
+    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let canonical = ALL
+            .iter()
+            .copied()
+            .find(|&known| known == item)
+            .ok_or_else(|| Error::Invalid(format!("Unknown official plugin filter '{item}'.")))?;
+        if !selected.contains(&canonical) {
+            selected.push(canonical);
+        }
+    }
+    if selected.is_empty() {
+        return Ok(ALL.to_vec());
+    }
+    Ok(selected)
 }
 
 pub fn qualify_plugins(
     tree: &Path,
-    bots: &Path,
-    scaling: &Path,
-    squid: &Path,
-    dungeon_clear: &Path,
+    bots: Option<&Path>,
+    scaling: Option<&Path>,
+    squid: Option<&Path>,
+    dungeon_clear: Option<&Path>,
     staging_root: &Path,
+    only: Option<&str>,
 ) -> Result<serde_json::Value> {
+    let selected = parse_plugin_selection(only)?;
+    let mut specs: Vec<(&'static str, &Path, Vec<std::path::PathBuf>)> = Vec::with_capacity(selected.len());
+    for id in selected {
+        match id {
+            "companions" => {
+                let source = bots.ok_or_else(|| {
+                    Error::Invalid("Missing --bots path for plugin 'companions'.".into())
+                })?;
+                specs.push(("companions", source, vec![]));
+            }
+            "content-scaling" => {
+                let source = scaling.ok_or_else(|| {
+                    Error::Invalid("Missing --scaling path for plugin 'content-scaling'.".into())
+                })?;
+                specs.push((
+                    "content-scaling",
+                    source,
+                    vec![
+                        source.join("content-packs/mod-coa-tbc-content"),
+                        source.join("content-packs/mod-coa-wotlk-content"),
+                    ],
+                ));
+            }
+            "playerbots" => {
+                let source = squid.ok_or_else(|| {
+                    Error::Invalid("Missing --squid path for plugin 'playerbots'.".into())
+                })?;
+                let dc = dungeon_clear.ok_or_else(|| {
+                    Error::Invalid(
+                        "Missing --dungeon-clear path for plugin 'playerbots'.".into(),
+                    )
+                })?;
+                specs.push(("playerbots", source, vec![dc.to_path_buf()]));
+            }
+            _ => unreachable!(),
+        }
+    }
     if !cfg!(windows) {
         return Err(Error::Invalid(
             "Plugin SDK qualification requires Windows.".into(),
@@ -1048,19 +1130,6 @@ pub fn qualify_plugins(
             tc.diagnostic_message, tc.msvc_cl_version, tc.required_cl_version
         )));
     }
-
-    let specs = [
-        ("companions", bots, vec![]),
-        (
-            "content-scaling",
-            scaling,
-            vec![
-                scaling.join("content-packs/mod-coa-tbc-content"),
-                scaling.join("content-packs/mod-coa-wotlk-content"),
-            ],
-        ),
-        ("playerbots", squid, vec![dungeon_clear.to_path_buf()]),
-    ];
 
     let mut plugins = Vec::new();
     for (id, source, bundled) in specs {
