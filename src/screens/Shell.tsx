@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, BarChart3, Bot, Bug, Gauge, Globe, Loader2, Puzzle, Server, Settings, Swords, Terminal, Users, RotateCcw, type LucideIcon } from "lucide-react";
 import { api, type ServerSummary } from "@/lib/api";
 import { useT, type Key } from "@/i18n";
@@ -58,7 +58,16 @@ export function Shell(props: {
 
   // A module that is switched off takes its page away (the companions' "Bots" page, for one).
   const [botModule, setBotModule] = useState<"companions" | "playerbots">("companions");
-  const [hiddenPages, setHiddenPages] = useState<string[]>([]);
+  const [modulePagesHidden, setHiddenPages] = useState<string[]>([]);
+  // A Linux (Docker) server has no SQUID dashboard (a Windows Python runtime) and nothing to migrate from.
+  const [platformHidden, setPlatformHidden] = useState<string[]>([]);
+  useEffect(() => {
+    void api
+      .installEnvironment()
+      .then((e) => setPlatformHidden(e.flavor === "docker" ? ["dashboard", "migration"] : []))
+      .catch(() => setPlatformHidden([]));
+  }, []);
+  const hiddenPages = useMemo(() => [...modulePagesHidden, ...platformHidden], [modulePagesHidden, platformHidden]);
   const guardRef = useRef<UnsavedChangesGuard | null>(null);
   const registerGuard = useCallback((g: UnsavedChangesGuard | null) => {
     guardRef.current = g;

@@ -79,6 +79,16 @@ pub fn backend_name() -> &'static str {
 
 /// Linux: the SDK, Docker and the builder image the SDK names. Docker is the only thing the user installs;
 /// the image is downloaded by the first build.
+/// Downloads the module build image the realm's SDK names (Linux), so the first build does not have to.
+pub fn pull_builder_image(realm_root: Option<&Path>) -> Result<ToolchainStatus> {
+    let status = detect_toolchain_for(realm_root);
+    let image = status.builder_image.clone().ok_or_else(|| {
+        Error::Invalid("This server's Plugin SDK names no module build image.".into())
+    })?;
+    crate::plugin_builder::ensure_image(&crate::docker::SystemDocker, &image)?;
+    Ok(detect_toolchain_for(realm_root))
+}
+
 fn detect_linux_toolchain(realm_root: Option<&Path>) -> ToolchainStatus {
     use crate::plugin_builder as pb;
     let sdk_dir = std::env::var("COA_PLUGIN_SDK_DIR").ok().filter(|p| Path::new(p).join("CoAPluginSDKConfig.cmake").is_file())

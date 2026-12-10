@@ -417,6 +417,13 @@ export interface ToolchainStatus {
   required_cl_version?: string | null;
   ready: boolean;
   diagnostic_message: string;
+  /** "msvc" on Windows, "docker-clang" on Linux (modules compiled in the pinned builder image). */
+  backend?: string;
+  builder_image?: string | null;
+  builder_image_present?: boolean;
+  docker_ok?: boolean;
+  /** Compiler the SDK requires, e.g. "Clang-21.1.8" or a cl.exe version. */
+  compiler?: string | null;
 }
 
 export interface BuildErrorDiagnostic {
@@ -913,6 +920,8 @@ export const api = {
   previewPreset: (id: string, scope: Scope, preset: string) => invoke<PresetPreview>("preview_preset", { id, scope, preset }),
   previewInstallMsvc: (realmId?: string) =>
     invoke<{ ready: boolean; restart_required: boolean; message: string; toolchain: ToolchainStatus }>("preview_install_msvc", { realmId: realmId ?? null }),
+  previewPullBuilderImage: (realmId?: string) =>
+    invoke<ToolchainStatus>("preview_pull_builder_image", { realmId: realmId ?? null }),
   previewToolchainStatus: (realmId?: string) =>
     invoke<ToolchainStatus>("preview_toolchain_status", { realmId: realmId ?? null }),
   previewBuildModule: (realmId: string, sourceUrlOrPath: string) =>

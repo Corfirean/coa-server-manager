@@ -3435,6 +3435,16 @@ async fn preview_install_msvc(
     blocking(move || coa_core::msvc_setup::install_build_tools(realm_root.as_deref())).await
 }
 
+/// Downloads the Linux module build image named by this realm's SDK (about 1.2 GB, once).
+#[tauri::command]
+async fn preview_pull_builder_image(
+    state: State<'_, AppState>,
+    realm_id: Option<String>,
+) -> std::result::Result<coa_core::build_engine::ToolchainStatus, UiError> {
+    let realm_root = realm_id.and_then(|id| path_of(&state, &id).ok());
+    blocking(move || coa_core::build_engine::pull_builder_image(realm_root.as_deref())).await
+}
+
 #[tauri::command]
 async fn preview_build_module(
     app: AppHandle,
@@ -3825,6 +3835,7 @@ pub fn run() {
             release_history,
             preview_toolchain_status,
             preview_install_msvc,
+            preview_pull_builder_image,
             preview_build_module,
             preview_install_module,
             preview_toggle_module,
