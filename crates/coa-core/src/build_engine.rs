@@ -646,6 +646,45 @@ fn collect_files_with_ext(dir: &Path, ext: &str) -> Vec<PathBuf> {
     results
 }
 
+const HEADER_EXTS: &[&str] = &["h", "hpp", "hxx", "inc", "inl", "ipp", "tpp"];
+
+fn clean_cmake_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    stripped.replace('\\', "/")
+}
+
+fn collect_header_files(dir: &Path) -> Vec<PathBuf> {
+    HEADER_EXTS
+        .iter()
+        .flat_map(|ext| collect_files_with_ext(dir, ext))
+        .collect()
+}
+
+fn push_staged_include_dirs(
+    tree: &Path,
+    dest_root: &Path,
+    headers: &[PathBuf],
+    include_dirs: &mut Vec<String>,
+) {
+    let mut push_unique = |p: &Path| {
+        let d = clean_cmake_path(p);
+        if !include_dirs.contains(&d) {
+            include_dirs.push(d);
+        }
+    };
+    push_unique(dest_root);
+    for h in headers {
+        if let Some(parent) = h.parent() {
+            if let Ok(rel) = parent.strip_prefix(tree) {
+                push_unique(&dest_root.join(rel));
+            } else {
+                push_unique(parent);
+            }
+        }
+    }
+}
+
 /// Sanitizes module identifier for CMake targets and filenames.
 pub fn sanitize_module_name(name: &str) -> String {
     name.replace('-', "_")
@@ -1131,8 +1170,8 @@ pub fn build_module_with_bundle(
     let mut staged: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     staged.insert(adapter_path.clone());
 
-    let mut staged_cpp_paths = vec![clean_path(&adapter_path)];
-    let mut include_dirs = vec![clean_path(&staging_src)];
+    let mut staged_cpp_paths = vec![clean_cmake_path(&adapter_path)];
+    let mut include_dirs = vec![clean_cmake_path(&staging_src)];
 
     // Primary tree at the staging root, each bundled tree under bundle/<n>/. Every source is built as
     // it is: a symbol a module needs from the core must be exported by worldserver.exe, never
@@ -1158,32 +1197,17 @@ pub fn build_module_with_bundle(
             return Err(Error::Invalid(format!("No C++ (.cpp) source files found in '{}'", tree.display())));
         }
         source_count += cpps.len();
-        let headers: Vec<PathBuf> = collect_files_with_ext(tree, "h").into_iter()
-            .chain(collect_files_with_ext(tree, "hpp")).collect();
+        let headers = collect_header_files(tree);
         for file in cpps.iter().chain(headers.iter()) {
             let rel = file.strip_prefix(tree).unwrap_or_else(|_| Path::new(file.file_name().unwrap()));
             let dest = dest_root.join(rel);
             sync_file(file, &dest)?;
             staged.insert(dest.clone());
             if file.extension().map(|e| e.eq_ignore_ascii_case("cpp")).unwrap_or(false) {
-                staged_cpp_paths.push(clean_path(&dest));
+                staged_cpp_paths.push(clean_cmake_path(&dest));
             }
         }
-        include_dirs.push(clean_path(tree));
-        for h in &headers {
-            if let Some(parent) = h.parent() {
-                let mut dirs = vec![parent.to_path_buf()];
-                if let Ok(rel) = parent.strip_prefix(tree) {
-                    dirs.push(dest_root.join(rel));
-                }
-                for dir in dirs {
-                    let d = clean_path(&dir);
-                    if !include_dirs.contains(&d) {
-                        include_dirs.push(d);
-                    }
-                }
-            }
-        }
+        push_staged_include_dirs(tree, dest_root, &headers, &mut include_dirs);
     }
     remove_unstaged(&staging_src, &staged)?;
     check_dependency_path_lengths(&build_output_dir, Path::new(&sdk_dir))?;
@@ -1835,6 +1859,37 @@ mod tests {
         assert_eq!(parse_cl_version(ru).as_deref(), Some("19.44.35229"));
         assert_eq!(parse_cl_version("Microsoft (R) C/C++ Optimizing Compiler Version 19.51.36231.1 for x64").as_deref(), Some("19.51.36231"));
         assert_eq!(parse_cl_version("no version here"), None);
+    }
+
+    #[test]
+    fn staged_include_dirs_include_inc_and_omit_source_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("orig_src");
+        let dest = tmp.path().join("staged_src");
+        fs::create_dir_all(src.join("a")).unwrap();
+        fs::create_dir_all(src.join("b/c")).unwrap();
+        fs::write(src.join("top.h"), "").unwrap();
+        fs::write(src.join("top2.hpp"), "").unwrap();
+        fs::write(src.join("a/part.inc"), "").unwrap();
+        fs::write(src.join("b/c/detail.inl"), "").unwrap();
+
+        let headers = collect_header_files(&src);
+        assert_eq!(headers.len(), 4, "all header extensions (.h, .hpp, .inc, .inl) must be collected");
+
+        let mut include_dirs = Vec::new();
+        push_staged_include_dirs(&src, &dest, &headers, &mut include_dirs);
+        // Calling a second time on overlapping dirs must not duplicate entries
+        push_staged_include_dirs(&src, &dest, &headers, &mut include_dirs);
+
+        let src_prefix = clean_cmake_path(&src);
+        let dest_prefix = clean_cmake_path(&dest);
+        assert!(include_dirs.iter().all(|d| !d.starts_with(&src_prefix)), "original source dirs must not be included: {include_dirs:?}");
+        assert!(include_dirs.iter().all(|d| d.starts_with(&dest_prefix)), "all include dirs must be under dest_root: {include_dirs:?}");
+        let unique: std::collections::HashSet<&String> = include_dirs.iter().collect();
+        assert_eq!(unique.len(), include_dirs.len(), "include dirs must be deduplicated: {include_dirs:?}");
+        assert!(include_dirs.contains(&dest_prefix));
+        assert!(include_dirs.contains(&format!("{dest_prefix}/a")));
+        assert!(include_dirs.contains(&format!("{dest_prefix}/b/c")));
     }
 
     fn copy_tree(from: &Path, to: &Path) {
