@@ -162,7 +162,16 @@ fn available_tags(client: &reqwest::blocking::Client) -> Result<Vec<String>> {
 
 /// Download the dashboard release that matches the installed bots and unpack it. A running dashboard is stopped first;
 /// maps the owner extracted and other files of theirs are left alone.
+/// The dashboard runs on the Windows Python runtime a repack ships; a Docker server has none.
+fn refuse_for_docker(root: &Path) -> Result<()> {
+    if crate::docker::is_docker(root) {
+        return Err(Error::Invalid("The SQUID dashboard is available on Windows servers only.".into()));
+    }
+    Ok(())
+}
+
 pub fn install(root: &Path, report: &dyn Fn(&str)) -> Result<Status> {
+    refuse_for_docker(root)?;
     let squid = squid_tag(root).ok_or_else(|| Error::Invalid("The version of the SQUID bots could not be read, so the matching dashboard cannot be chosen.".into()))?;
     report("Looking for the matching dashboard");
     let client = http()?;
@@ -334,6 +343,7 @@ runpy.run_path(script, run_name="__main__")
 
 /// Start the dashboard with the repack's own Python. Returns when it answers on its port.
 pub fn start(root: &Path) -> Result<Status> {
+    refuse_for_docker(root)?;
     let current = status(root);
     if !current.installed {
         return Err(Error::Invalid("The dashboard is not installed.".into()));

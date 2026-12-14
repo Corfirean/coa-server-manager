@@ -1,7 +1,7 @@
 name: check
 on:
   push:
-    branches: [master, 'release/**']
+    branches: [master, 'release/**', 'preview/**']
   pull_request:
   workflow_dispatch:
 permissions:

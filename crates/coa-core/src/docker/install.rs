@@ -597,6 +597,109 @@ mod tests {
         (pkg, engine.encode(key.verifying_key().to_bytes()))
     }
 
+    /// CI only (`--ignored`, real Docker): installs the Linux Modules Preview package in COA_TEST_PACKAGE (a folder,
+    /// signed with the preview key or COA_TEST_KEY) into COA_TEST_OUT the way the Manager does, database included,
+    /// then runs its plugin host in the server's own runtime image: `worldserver --plugins-check` on an empty plugin
+    /// set must start and report no fault, so every library the host needs is in that image.
+    #[cfg(unix)]
+    #[test]
+    #[ignore]
+    fn ci_installs_the_linux_preview_package_with_docker() {
+        use std::time::Duration;
+        let Ok(package) = std::env::var("COA_TEST_PACKAGE") else {
+            return;
+        };
+        let out = PathBuf::from(std::env::var("COA_TEST_OUT").expect("COA_TEST_OUT"));
+        let key = std::env::var("COA_TEST_KEY")
+            .unwrap_or_else(|_| crate::signing::PREVIEW_PUBLIC_KEY.to_string());
+        let data = data_folder(&out);
+        let registry = Registry::at(out.join("installs.json"));
+        let done = install(
+            &Params {
+                source: Source::Dir(PathBuf::from(package)),
+                dest: out.join("CoaServer"),
+                data_dir: data,
+                trusted_key: &key,
+                registry: &registry,
+                cancel: Cancel::default(),
+            },
+            &|step| {
+                eprintln!(
+                    "{} {}% {}",
+                    step.step,
+                    step.percent,
+                    step.detail.unwrap_or_default()
+                )
+            },
+        )
+        .expect("install");
+        let root = PathBuf::from(&done.path);
+        assert!(crate::docker::is_docker(&root));
+        assert!(
+            crate::provenance::realm_host_fingerprint(&root).is_some(),
+            "the installed core is the plugin host"
+        );
+
+        let d = SystemDocker;
+        let image = super::super::runtime_image();
+        let inspect = Call::new(&["image", "inspect", &image], Duration::from_secs(30));
+        if !d.run(&inspect).unwrap().ok() {
+            let mut call = Call::new(&["build", "--tag", &image, "-"], Duration::from_secs(900));
+            call.stdin = Some(super::super::RUNTIME_DOCKERFILE.as_bytes());
+            let built = d.run(&call).unwrap();
+            assert!(built.ok(), "runtime image: {}", built.text());
+        }
+        let core = root.join("Core");
+        fs::create_dir_all(core.join("plugins-e2e")).unwrap();
+        fs::write(core.join("plugins-e2e/plugins.lock"), "").unwrap();
+        let owner = {
+            use std::os::unix::fs::MetadataExt;
+            let m = fs::metadata(&core).unwrap();
+            format!("{}:{}", m.uid(), m.gid())
+        };
+        let mount = format!("{}:/srv/core", core.display());
+        let args = [
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--user",
+            &owner,
+            "-v",
+            &mount,
+            "--workdir",
+            "/srv/core",
+            &image,
+            "/srv/core/worldserver",
+            "--plugins-check",
+            "/srv/core/plugins-e2e",
+        ];
+        let check = d.run(&Call::new(&args, Duration::from_secs(300))).unwrap();
+        eprintln!("{}", check.text());
+        assert!(
+            check.ok(),
+            "worldserver --plugins-check in the runtime image: {}",
+            check.text()
+        );
+        let report: serde_json::Value =
+            serde_json::from_str(check.stdout.trim()).expect("plugins-check report");
+        assert_eq!(report["anyFaulted"], serde_json::json!(false), "{report}");
+        fs::write(out.join("plugins-check.json"), check.stdout.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn a_named_package_is_verified_with_the_key_it_was_signed_with() {
+        let d = tempfile::tempdir().unwrap();
+        let (pkg, key) = signed_package(d.path(), &FULL);
+        let other = signed_package(&d.path().join("other"), &FULL).1;
+        let source = Source::Dir(pkg);
+        let pick =
+            |keys: &[&str]| crate::pkgsource::signing_key_of(&source, keys).map(str::to_string);
+        assert_eq!(pick(&[&other, &key]), Some(key.clone()));
+        assert_eq!(pick(&[&key, &other]), Some(key.clone()));
+        assert_eq!(pick(&[&other]), None);
+    }
+
     const FULL: [(&str, &str); 7] = [
         ("Core/worldserver", "w"),
         ("Core/authserver", "a"),

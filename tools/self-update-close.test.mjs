@@ -19,12 +19,12 @@ registerHooks({ resolve(id, context, next) {
     "@tauri-apps/api/core": "export const invoke=(...a)=>globalThis.__closeTest.invoke(...a);",
     "@tauri-apps/api/window": "export const getCurrentWindow=()=>globalThis.__closeTest.window;",
     "@tauri-apps/plugin-updater": "export const check=()=>globalThis.__closeTest.check();",
-    "@tauri-apps/plugin-process": "export const relaunch=async()=>{};",
+    "@tauri-apps/plugin-process": "export const relaunch=async()=>{globalThis.__closeTest.invoke('relaunch');};",
   };
   if (id in stubs) return { shortCircuit:true, url:"data:text/javascript,"+encodeURIComponent(stubs[id]) };
   return next(id, context);
 }});
-const { installOnClose, lookForUpdate } = await import("../src/lib/selfUpdate.ts");
+const { installOnClose, installNow, lookForUpdate } = await import("../src/lib/selfUpdate.ts");
 async function close() {
   const stop = installOnClose();
   await Promise.resolve();
@@ -59,4 +59,22 @@ test("minimizing to tray never starts a cached automatic installation", async ()
   closeToTray=true;calls.length=0;
   await close();
   assert.deepEqual(calls, [["close_to_tray",undefined],["close_manager",undefined]]);
+});
+
+// Node reports a non-Windows user agent, so these cover the AppImage path: install() returns instead of ending the process.
+test("AppImage: a successful install on close finishes the close", async () => {
+  closeToTray=false;enabled=true;
+  nextUpdate = { version:"99", download:async()=>{}, install:async()=>{} };
+  await lookForUpdate({download:true});
+  calls.length=0;
+  await close();
+  assert.deepEqual(calls, [["close_to_tray",undefined],["manager_installing",{enabled:true}],["close_manager",undefined]]);
+});
+
+test("AppImage: install now relaunches into the new version", async () => {
+  nextUpdate = { version:"99", download:async()=>{}, install:async()=>{} };
+  await lookForUpdate({download:true});
+  calls.length=0;
+  await installNow();
+  assert.deepEqual(calls, [["manager_installing",{enabled:true}],["relaunch",undefined]]);
 });

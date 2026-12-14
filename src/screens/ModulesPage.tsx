@@ -699,6 +699,10 @@ export function ModulesPage({
   const [toolchain, setToolchain] = useState<ToolchainStatus | null>(null);
   const [msvcInstalling, setMsvcInstalling] = useState(false);
   const [msvcResult, setMsvcResult] = useState<{ ready: boolean; restart_required: boolean; message: string } | null>(null);
+  // Linux: modules are compiled with clang in the pinned builder image instead of MSVC.
+  const clang = !!toolchain?.backend && toolchain.backend !== "msvc";
+  const [imagePulling, setImagePulling] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
 
   // Controlled Build state
   const [building, setBuilding] = useState(false);
@@ -930,7 +934,9 @@ export function ModulesPage({
     setBuildProgress({
       step: "PREPARING",
       progress_pct: 10,
-      message: locale === "ru" ? "Инициализация среды сборки MSVC и SDK..." : "Initializing MSVC and SDK build environment...",
+      message: clang
+        ? (locale === "ru" ? "Подготовка образа сборки и SDK..." : "Preparing the module build image and SDK...")
+        : (locale === "ru" ? "Инициализация среды сборки MSVC и SDK..." : "Initializing MSVC and SDK build environment..."),
       elapsedSeconds: 0,
     });
 
@@ -963,7 +969,9 @@ export function ModulesPage({
       setBuildLogs((prev) => [
         ...prev,
         `Target module: ${target}`,
-        "Compiling C++ sources against CoA Plugin SDK v0.3 via MSVC...",
+        clang
+          ? "Compiling C++ sources against the CoA Plugin SDK with clang in the module build image..."
+          : "Compiling C++ sources against CoA Plugin SDK v0.3 via MSVC...",
       ]);
       const res = await api.previewBuildModule(serverId, target);
       setBuildResult(res);
@@ -1003,15 +1011,15 @@ export function ModulesPage({
         if (!autoInstalled) {
           setNotification(
             locale === "ru"
-              ? `Сборка успешно завершена! DLL '${res.display_name || res.module_id}' квалифицирована: ${res.dll_sha256?.substring(0, 16)}...`
-              : `Build succeeded! DLL '${res.display_name || res.module_id}' qualified: ${res.dll_sha256?.substring(0, 16)}...`
+              ? `Сборка успешно завершена! Плагин '${res.display_name || res.module_id}' квалифицирован: ${res.dll_sha256?.substring(0, 16)}...`
+              : `Build succeeded! Plugin '${res.display_name || res.module_id}' qualified: ${res.dll_sha256?.substring(0, 16)}...`
           );
         }
       } else {
         setAnalysisError(
           locale === "ru"
-            ? "Сборка завершилась ошибкой. Проверьте диагностику компилятора во вкладке 'Сборка & логи MSVC'."
-            : "Build failed. Check compiler diagnostics in the 'Builds & MSVC Logs' tab."
+            ? "Сборка завершилась ошибкой. Проверьте диагностику компилятора во вкладке «Сборки и логи»."
+            : "Build failed. Check compiler diagnostics in the 'Builds and logs' tab."
         );
       }
     } catch (e: unknown) {
@@ -1375,12 +1383,18 @@ export function ModulesPage({
 
       {/* Build tools: said only when something is missing */}
       {toolchain && activeTab !== "toolchain" && (() => {
-        const missing = [
-          !toolchain.msvc_available && "MSVC",
-          !toolchain.cmake_available && "CMake",
-          !toolchain.ninja_available && "Ninja",
-          !toolchain.sdk_available && "Plugin SDK",
-        ].filter(Boolean) as string[];
+        const missing = (clang
+          ? [
+              !toolchain.docker_ok && "Docker",
+              !toolchain.sdk_available && "Plugin SDK",
+            ]
+          : [
+              !toolchain.msvc_available && "MSVC",
+              !toolchain.cmake_available && "CMake",
+              !toolchain.ninja_available && "Ninja",
+              !toolchain.sdk_available && "Plugin SDK",
+            ]
+        ).filter(Boolean) as string[];
         return missing.length > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-warn/30 bg-warn/5 px-3 py-2 text-xs" role="status">
             <span className="flex items-center gap-2 text-warn">
@@ -2529,8 +2543,12 @@ export function ModulesPage({
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-line/30 font-sans">
-                <span>{locale === "ru" ? "Используется Cl.exe & Ninja (MSVC x64 /MD)" : "Using Cl.exe & Ninja (MSVC x64 /MD)"}</span>
-                <span>{locale === "ru" ? "Прогресс сборки и линковки DLL" : "DLL build and link progress"}</span>
+                <span>
+                  {clang
+                    ? (locale === "ru" ? `Используется clang & Ninja (образ сборки${toolchain?.compiler ? `, ${toolchain.compiler}` : ""})` : `Using clang & Ninja (module build image${toolchain?.compiler ? `, ${toolchain.compiler}` : ""})`)
+                    : (locale === "ru" ? "Используется Cl.exe & Ninja (MSVC x64 /MD)" : "Using Cl.exe & Ninja (MSVC x64 /MD)")}
+                </span>
+                <span>{locale === "ru" ? "Прогресс сборки и линковки плагина" : "Plugin build and link progress"}</span>
               </div>
             </Card>
           )}
@@ -2553,7 +2571,7 @@ export function ModulesPage({
                     </h4>
                     <p className="text-xs text-muted">
                       {buildResult.success
-                        ? `DLL Qualified: ${buildResult.dll_sha256?.substring(0, 24)}... (x64 /MD)`
+                        ? `${clang ? "Plugin (.so)" : "DLL"} Qualified: ${buildResult.dll_sha256?.substring(0, 24)}... (${clang ? "x86_64 clang" : "x64 /MD"})`
                         : `Build failed with ${buildResult.errors.length} diagnostic error(s)`}
                     </p>
                   </div>
@@ -2569,7 +2587,7 @@ export function ModulesPage({
               {/* Error diagnostics */}
               {buildResult.errors.length > 0 && (
                 <div className="mt-3 space-y-1">
-                  <h5 className="text-xs font-semibold uppercase text-bad">MSVC Compiler / Linker Errors:</h5>
+                  <h5 className="text-xs font-semibold uppercase text-bad">{clang ? "Compiler / Linker Errors:" : "MSVC Compiler / Linker Errors:"}</h5>
                   <ul className="space-y-1.5 text-xs">
                     {buildResult.errors.map((err, i) => (
                       <li key={i} className="rounded bg-black/40 p-2 font-mono text-bad">
@@ -2594,7 +2612,7 @@ export function ModulesPage({
             <div className="flex items-center justify-between border-b border-zinc-800 pb-2 mb-2 text-zinc-400">
               <span className="flex items-center gap-2">
                 <Terminal className="h-4 w-4" />
-                MSVC / CMake Build Output
+                {clang ? "clang / CMake Build Output" : "MSVC / CMake Build Output"}
               </span>
               <span>{buildLogs.length} lines</span>
             </div>
@@ -2608,7 +2626,83 @@ export function ModulesPage({
       )}
 
       {/* TAB 5: TOOLCHAIN & ENVIRONMENT */}
-      {activeTab === "toolchain" && toolchain && (
+      {activeTab === "toolchain" && toolchain && clang && (
+        <Card className="border-line bg-card/60 p-5 space-y-4">
+          <h3 className="text-base font-semibold text-ink">
+            {locale === "ru" ? "Среда компиляции и Plugin SDK" : "Compilation Environment & Plugin SDK"}
+          </h3>
+          <p className="text-xs text-muted">
+            {locale === "ru"
+              ? "На Linux модули собираются clang в закреплённом Docker-образе сборки — том же, в котором собрано ядро. Сборка идёт без сети; исходные CMakeLists.txt модулей не исполняются."
+              : "On Linux modules are compiled with clang in the pinned Docker build image, the same one the core was built in. Builds run without network access; upstream CMakeLists.txt is never executed."}
+          </p>
+
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between rounded border border-line p-2.5">
+              <span>Docker</span>
+              <span className={toolchain.docker_ok ? "font-mono text-ok" : "font-mono text-bad"}>
+                {toolchain.docker_ok ? (locale === "ru" ? "работает" : "running") : (locale === "ru" ? "не запущен или не установлен" : "not running or not installed")}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded border border-line p-2.5">
+              <span>{locale === "ru" ? "Образ сборки" : "Module build image"}</span>
+              <span className="truncate font-mono text-muted" title={toolchain.builder_image ?? undefined}>
+                {toolchain.builder_image
+                  ? `${toolchain.builder_image_present ? (locale === "ru" ? "есть" : "present") : (locale === "ru" ? "не скачан" : "not downloaded")} · ${toolchain.builder_image}`
+                  : "NOT FOUND"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between rounded border border-line p-2.5">
+              <span>{locale === "ru" ? "Компилятор" : "Compiler"}</span>
+              <span className="font-mono text-muted">{toolchain.compiler || "—"}</span>
+            </div>
+            <div className="flex items-center justify-between rounded border border-line p-2.5">
+              <span>CoA Plugin SDK Directory</span>
+              <span className="font-mono text-muted">{toolchain.sdk_dir || "NOT FOUND"}</span>
+            </div>
+            <div className="flex items-center justify-between rounded border border-line p-2.5">
+              <span>Host SDK ABI Fingerprint</span>
+              <span className="font-mono text-muted">{toolchain.sdk_abi_fingerprint || "UNKNOWN"}</span>
+            </div>
+          </div>
+
+          {!toolchain.ready && (
+            <p className="rounded border border-warn/30 bg-warn/5 p-3 text-xs text-warn" role="status">{toolchain.diagnostic_message}</p>
+          )}
+
+          {toolchain.docker_ok && toolchain.builder_image && !toolchain.builder_image_present && (
+            <div className="space-y-2 rounded border border-line p-3 text-xs">
+              <p className="text-muted">
+                {locale === "ru"
+                  ? "Образ сборки скачивается один раз, около 1,2 ГБ. Иначе его скачает первая сборка модуля."
+                  : "The build image is downloaded once, about 1.2 GB. Otherwise the first module build downloads it."}
+              </p>
+              <Button
+                size="sm"
+                disabled={imagePulling}
+                onClick={async () => {
+                  setImagePulling(true);
+                  setImageError(null);
+                  try {
+                    setToolchain(await api.previewPullBuilderImage(serverId));
+                  } catch (e) {
+                    setImageError(String(e));
+                  } finally {
+                    setImagePulling(false);
+                  }
+                }}
+              >
+                {imagePulling
+                  ? (locale === "ru" ? "Скачивание образа…" : "Downloading the image…")
+                  : (locale === "ru" ? "Скачать образ сборки (~1,2 ГБ)" : "Download the build image (~1.2 GB)")}
+              </Button>
+              {imageError && <p className="text-bad" role="alert">{imageError}</p>}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {activeTab === "toolchain" && toolchain && !clang && (
         <Card className="border-line bg-card/60 p-5 space-y-4">
           <h3 className="text-base font-semibold text-ink">
             {locale === "ru" ? "Среда компиляции и Plugin SDK" : "Compilation Environment & Plugin SDK"}

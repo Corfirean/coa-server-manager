@@ -47,13 +47,24 @@ fn verify_with(bytes: &[u8], channel: &str, key: &str) -> Result<Pointer> {
     Ok(pointer)
 }
 
-/// The release a channel's packages are published under: `server-<v>`, or `preview-server-<v>` for the
-/// Modules Preview (pre-releases that never become the repository's latest release).
+/// The release a channel's packages are published under: `server-<v>`, or `preview-server-<v>` /
+/// `preview-linux-server-<v>` for the Modules Preview (pre-releases that never become the repository's
+/// latest release).
 pub fn release_tag(channel: &str, version: &str) -> String {
-    if channel == "preview" {
-        format!("preview-server-{version}")
+    match channel {
+        "preview" => format!("preview-server-{version}"),
+        "preview-linux" => format!("preview-linux-server-{version}"),
+        _ => format!("server-{version}"),
+    }
+}
+
+/// The Modules Preview channel of this Manager's platform. Linux servers run in Docker and take Linux
+/// packages only, so they have a channel of their own.
+pub fn preview_channel() -> &'static str {
+    if cfg!(windows) {
+        "preview"
     } else {
-        format!("server-{version}")
+        "preview-linux"
     }
 }
 
@@ -62,7 +73,7 @@ pub fn release_tag(channel: &str, version: &str) -> String {
 fn channel_home(channel: &str) -> Result<(&'static str, &'static str)> {
     match channel {
         "stable" | "edge" => Ok(("channels", crate::signing::EMBEDDED_PUBLIC_KEY)),
-        "preview" => Ok(("preview-channels", crate::signing::PREVIEW_PUBLIC_KEY)),
+        "preview" | "preview-linux" => Ok(("preview-channels", crate::signing::PREVIEW_PUBLIC_KEY)),
         _ => Err(Error::InvalidManifest("Unknown release channel".into())),
     }
 }
@@ -93,12 +104,21 @@ pub fn stable_source() -> Result<Source> {
 
 /// Where the Modules Preview Manager looks for server updates when none is chosen: its own signed channel,
 /// or the stable channel until a preview exists (a stable server is where every preview server starts).
+/// On Linux there is no fallback: the stable channel carries Windows packages only.
 pub fn preview_update_source() -> Result<Source> {
-    match resolve("preview") {
+    preview_update_source_for(preview_channel())
+}
+
+fn preview_update_source_for(channel: &str) -> Result<Source> {
+    match resolve(channel) {
         Ok(source) => Ok(source),
-        Err(Error::PackageNotPublished(_)) => stable_source(),
+        Err(Error::PackageNotPublished(_)) if falls_back_to_stable(channel) => stable_source(),
         Err(error) => Err(error),
     }
+}
+
+fn falls_back_to_stable(channel: &str) -> bool {
+    channel == "preview"
 }
 
 pub fn sign(pointer: &Pointer, seed: &str) -> Result<Vec<u8>> {
@@ -178,6 +198,7 @@ mod tests {
         let (bytes, key) = signed(&stable_tag);
         assert!(verify(&bytes, "preview", &key).is_err());
         assert_eq!(channel_home("preview").unwrap().0, "preview-channels");
+        assert_eq!(channel_home("preview-linux").unwrap(), ("preview-channels", crate::signing::PREVIEW_PUBLIC_KEY));
         assert_eq!(channel_home("stable").unwrap().0, "channels");
         assert!(channel_home("nightly").is_err());
     }
@@ -196,5 +217,26 @@ mod tests {
         let (bytes, _) = signed(&p);
         assert!(verify_with(&bytes, "stable", crate::signing::EMBEDDED_PUBLIC_KEY).is_err());
         assert!(verify_with(&bytes, "preview", crate::signing::PREVIEW_PUBLIC_KEY).is_err());
+    }
+
+    #[test]
+    fn linux_preview_has_its_own_tag_and_never_falls_back_to_stable() {
+        let p = Pointer {
+            schema: 1,
+            channel: "preview-linux".into(),
+            version: "0.261210.1".into(),
+            release_tag: "preview-linux-server-0.261210.1".into(),
+            snapshot: "d".repeat(64),
+        };
+        let (bytes, key) = signed(&p);
+        assert_eq!(verify(&bytes, "preview-linux", &key).unwrap().version, "0.261210.1");
+        // A Linux pointer is not a Windows preview pointer, and the Windows tag does not pass as a Linux one.
+        assert!(verify(&bytes, "preview", &key).is_err());
+        let windows_tag = Pointer { release_tag: "preview-server-0.261210.1".into(), ..p };
+        let (bytes, key) = signed(&windows_tag);
+        assert!(verify(&bytes, "preview-linux", &key).is_err());
+        assert!(falls_back_to_stable("preview"));
+        assert!(!falls_back_to_stable("preview-linux"));
+        assert_eq!(preview_channel(), if cfg!(windows) { "preview" } else { "preview-linux" });
     }
 }

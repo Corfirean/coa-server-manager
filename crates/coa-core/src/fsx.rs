@@ -237,7 +237,9 @@ pub(crate) fn durable_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(not(windows))]
     {
         fs::rename(from, to)?;
-        File::open(to.parent().unwrap())?.sync_all()
+        // A bare file name ("out.json") has the empty path as parent: that is the current directory.
+        let parent = to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        File::open(parent)?.sync_all()
     }
 }
 
@@ -305,6 +307,17 @@ pub fn require_space(path: &Path, needed: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_file_name_is_written_in_the_current_directory() {
+        // Tests run in the crate folder; the name is unique and removed again.
+        let name = format!("atomic-write-test-{}.json", uuid::Uuid::new_v4().simple());
+        let result = atomic_write(Path::new(&name), b"{}");
+        let written = fs::read(&name);
+        let _ = fs::remove_file(&name);
+        result.unwrap();
+        assert_eq!(written.unwrap(), b"{}");
+    }
 
     #[test]
     fn durable_replacement_handles_long_transaction_backup_paths() {

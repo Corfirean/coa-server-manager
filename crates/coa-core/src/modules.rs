@@ -243,7 +243,7 @@ pub fn companions_on_other_realms(root: &Path) -> bool {
     const MARKER: &[u8] = b"Druid_Guardian_Tank";
     let mut files = vec![crate::layout::executables(root).0];
     if let Ok(plugins) = fs::read_dir(root.join("Core/plugins")) {
-        files.extend(plugins.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll"))));
+        files.extend(plugins.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(crate::plugins::PLUGIN_EXT))));
     }
     files.into_iter().any(|file| {
         let Ok(meta) = fs::metadata(&file) else { return false };
@@ -297,40 +297,40 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
 
             let alias_dlls: Vec<PathBuf> = match e.id.as_str() {
                 "content-scaling" => vec![
-                    root.join("plugins").join("coa-content-scaling").join("coa-content-scaling.dll"),
-                    root.join("plugins").join("coa-content-scaling.dll"),
+                    root.join("plugins").join("coa-content-scaling").join(crate::plugins::artifact_name("coa-content-scaling")),
+                    root.join("plugins").join(crate::plugins::artifact_name("coa-content-scaling")),
                 ],
                 "companions" => vec![
-                    root.join("plugins").join("coa-playerbots").join("coa-playerbots.dll"),
-                    root.join("plugins").join("coa-playerbots.dll"),
-                    root.join("plugins").join("mod-coa-playerbots.dll"),
+                    root.join("plugins").join("coa-playerbots").join(crate::plugins::artifact_name("coa-playerbots")),
+                    root.join("plugins").join(crate::plugins::artifact_name("coa-playerbots")),
+                    root.join("plugins").join(crate::plugins::artifact_name("mod-coa-playerbots")),
                 ],
                 "playerbots" => vec![
-                    root.join("plugins").join("mod-playerbots").join("mod-playerbots.dll"),
-                    root.join("plugins").join("squid-playerbots").join("squid-playerbots.dll"),
-                    root.join("plugins").join("mod-playerbots.dll"),
+                    root.join("plugins").join("mod-playerbots").join(crate::plugins::artifact_name("mod-playerbots")),
+                    root.join("plugins").join("squid-playerbots").join(crate::plugins::artifact_name("squid-playerbots")),
+                    root.join("plugins").join(crate::plugins::artifact_name("mod-playerbots")),
                 ],
                 _ => Vec::new(),
             };
 
             let mut dll_candidates = vec![
-                root.join("plugins").join(format!("{}.dll", e.id)),
-                root.join("plugins").join(format!("{}.dll", e.id.replace('-', "_"))),
-                root.join("plugins").join(format!("coa-{}.dll", e.id)),
-                root.join("plugins").join(format!("coa_{}.dll", e.id.replace('-', "_"))),
-                root.join("plugins").join(format!("mod-{}.dll", e.id)),
-                root.join("plugins").join(format!("mod-{}.dll", e.id.replace('-', "_"))),
-                root.join("plugins").join(format!("mod-coa-{}.dll", e.id)),
-                root.join("plugins").join(format!("mod_coa_{}.dll", e.id.replace('-', "_"))),
+                root.join("plugins").join(format!("{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("{}.{}", e.id.replace('-', "_"), crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("coa-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("coa_{}.{}", e.id.replace('-', "_"), crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("mod-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("mod-{}.{}", e.id.replace('-', "_"), crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("mod-coa-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("mod_coa_{}.{}", e.id.replace('-', "_"), crate::plugins::PLUGIN_EXT)),
                 // Subdirectory checks (plugins/{id}/{id}.dll)
-                root.join("plugins").join(&e.id).join(format!("{}.dll", e.id)),
-                root.join("plugins").join(format!("coa-{}", e.id)).join(format!("coa-{}.dll", e.id)),
-                root.join("plugins").join(format!("mod-{}", e.id)).join(format!("mod-{}.dll", e.id)),
-                root.join("plugins").join(format!("mod-coa-{}", e.id)).join(format!("mod-coa-{}.dll", e.id)),
+                root.join("plugins").join(&e.id).join(format!("{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("coa-{}", e.id)).join(format!("coa-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("mod-{}", e.id)).join(format!("mod-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join("plugins").join(format!("mod-coa-{}", e.id)).join(format!("mod-coa-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
                 // .manager/plugins checks
-                root.join(".manager/plugins").join(format!("{}.dll", e.id)),
-                root.join(".manager/plugins").join(format!("coa-{}.dll", e.id)),
-                root.join(".manager/plugins").join(format!("mod-coa-{}.dll", e.id)),
+                root.join(".manager/plugins").join(format!("{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join(".manager/plugins").join(format!("coa-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
+                root.join(".manager/plugins").join(format!("mod-coa-{}.{}", e.id, crate::plugins::PLUGIN_EXT)),
             ];
             dll_candidates.extend(alias_dlls);
             let dll_present = dll_candidates.iter().any(|p| p.is_file());
@@ -354,14 +354,14 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                             .or_else(|| r.plugins.get("coa-content-scaling"))
                             .or_else(|| r.plugins.get("mod-coa-content-scaling"))
                     });
-                    let se_dll = root.join("plugins").join("content-scaling.dll").is_file()
-                        || root.join("plugins").join("content-scaling").join("content-scaling.dll").is_file()
-                        || root.join("plugins").join("coa-content-scaling").join("coa-content-scaling.dll").is_file()
-                        || root.join("plugins").join("coa-content-scaling.dll").is_file()
-                        || root.join("plugins").join("mod-coa-content-scaling.dll").is_file()
-                        || root.join(".manager/plugins").join("content-scaling.dll").is_file()
-                        || root.join(".manager/plugins").join("coa-content-scaling.dll").is_file()
-                        || root.join(".manager/plugins").join("mod-coa-content-scaling.dll").is_file();
+                    let se_dll = root.join("plugins").join(crate::plugins::artifact_name("content-scaling")).is_file()
+                        || root.join("plugins").join("content-scaling").join(crate::plugins::artifact_name("content-scaling")).is_file()
+                        || root.join("plugins").join("coa-content-scaling").join(crate::plugins::artifact_name("coa-content-scaling")).is_file()
+                        || root.join("plugins").join(crate::plugins::artifact_name("coa-content-scaling")).is_file()
+                        || root.join("plugins").join(crate::plugins::artifact_name("mod-coa-content-scaling")).is_file()
+                        || root.join(".manager/plugins").join(crate::plugins::artifact_name("content-scaling")).is_file()
+                        || root.join(".manager/plugins").join(crate::plugins::artifact_name("coa-content-scaling")).is_file()
+                        || root.join(".manager/plugins").join(crate::plugins::artifact_name("mod-coa-content-scaling")).is_file();
                     se_plugin.is_some() || se_dll || (!is_modular_host && (conf.is_file() || dist.is_file()))
                 };
 
