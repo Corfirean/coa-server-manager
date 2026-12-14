@@ -118,6 +118,9 @@ fn collect_core_sql_mode(core: &Path, include_base: bool) -> Result<Vec<SqlFile>
     }
     {
         let mut mods = entries(&core.join("modules"))?;
+        // `modules/` also holds plain files (CMakeLists.txt, README.md); a path through one of them is "not a
+        // directory" on Linux, not "not found" as on Windows.
+        mods.retain(|m| m.path().is_dir());
         mods.sort_by_key(|e| e.file_name());
         for m in mods {
             let name = m.file_name().to_string_lossy().into_owned();
@@ -401,6 +404,19 @@ mod tests {
         let modules = tempfile::tempdir().unwrap();
         write(modules.path(), "modules", "not a directory");
         assert!(collect_core_sql(modules.path()).is_err());
+    }
+
+    #[test]
+    fn plain_files_beside_the_modules_are_not_modules() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "modules/CMakeLists.txt", "# modules");
+        write(dir.path(), "modules/mod-x/data/sql/db-world/one.sql", "SELECT 1;");
+        let ids: Vec<_> = collect_core_sql(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|f| f.id)
+            .collect();
+        assert_eq!(ids, ["mod_mod_x__one"]);
     }
 
     #[test]
