@@ -92,7 +92,8 @@ fn package_source_with(
     channel: impl FnOnce() -> Result<Source>,
 ) -> Result<(Source, String)> {
     if let Some(source) = custom_package(custom) {
-        return Ok((source, trusted_key(coa_core::signing::EMBEDDED_PUBLIC_KEY)));
+        let key = named_package_key(&source);
+        return Ok((source, key));
     }
     match channel() {
         Ok(source) => Ok((source, trusted_key(coa_core::signing::PREVIEW_PUBLIC_KEY))),
@@ -102,6 +103,17 @@ fn package_source_with(
         )),
         Err(error) => Err(error),
     }
+}
+
+/// A package the owner named may be a stable server (stable key) or a Linux Modules Preview server that is not on
+/// the channel yet (preview key): the key whose signature its manifest carries. When neither verifies, the stable
+/// key, so the install reports the bad signature.
+fn named_package_key(source: &Source) -> String {
+    let stable = trusted_key(coa_core::signing::EMBEDDED_PUBLIC_KEY);
+    let preview = trusted_key(coa_core::signing::PREVIEW_PUBLIC_KEY);
+    coa_core::pkgsource::signing_key_of(source, &[&stable, &preview])
+        .unwrap_or(&stable)
+        .to_string()
 }
 
 /// The key a Linux package must be signed with. A debug build (`tauri dev`) may name another one in `COA_DEV_TRUSTED_KEY`,

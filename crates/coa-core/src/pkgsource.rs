@@ -60,6 +60,11 @@ pub fn fetch_small(source: &Source, name: &str) -> Result<Vec<u8>> {
 }
 
 /// Download and verify the manifest. Returns the parsed manifest and its exact bytes.
+/// The first of `keys` whose signature the package's manifest carries.
+pub fn signing_key_of<'a>(source: &Source, keys: &[&'a str]) -> Option<&'a str> {
+    keys.iter().copied().find(|key| fetch_manifest(source, key).is_ok())
+}
+
 pub fn fetch_manifest(source: &Source, trusted_key: &str) -> Result<(Manifest, Vec<u8>)> {
     let bytes = fetch_small(source, "manifest.json")?;
     let sig = String::from_utf8_lossy(&fetch_small(source, "manifest.json.sig")?).into_owned();
