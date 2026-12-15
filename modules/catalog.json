@@ -24,7 +24,7 @@
       "name": "Dungeon Clear",
       "description": {
         "en": "Dungeon tactics for SQUID bots. Requires SQUID bots to be enabled.",
-        "ru": "Тактика подземелий для SQUID bots. Работает только при включённых SQUID bots.",
+        "ru": "Тактика прохождения подземелий для ботов SQUID. Работает только при включённых ботах SQUID.",
         "de": "Dungeon-Taktiken für SQUID-Bots. Erfordert aktivierte SQUID-Bots.",
         "fr": "Tactiques de donjon pour les bots SQUID. Nécessite les bots SQUID activés.",
         "es": "Tácticas de mazmorra para bots SQUID. Requiere activar los bots SQUID.",
@@ -77,7 +77,7 @@
       "name": "TBC Content",
       "description": {
         "en": "Outland dungeons and raids, scaled to your level range.",
-        "ru": "Подземелья и рейды Запределья, подогнанные под ваши уровни.",
+        "ru": "Подземелья и рейды Запределья, адаптированные под ваш уровень.",
         "de": "Dungeons und Schlachtzüge der Scherbenwelt, an deine Stufen angepasst.",
         "fr": "Donjons et raids de l'Outreterre, adaptés à vos niveaux.",
         "es": "Mazmorras y bandas de Terrallende, adaptadas a tus niveles.",
@@ -94,7 +94,7 @@
       "name": "WotLK Content",
       "description": {
         "en": "Northrend dungeons and raids, scaled to your level range.",
-        "ru": "Подземелья и рейды Нордскола, подогнанные под ваши уровни.",
+        "ru": "Подземелья и рейды Нордскола, адаптированные под ваш уровень.",
         "de": "Dungeons und Schlachtzüge Nordends, an deine Stufen angepasst.",
         "fr": "Donjons et raids du Norfendre, adaptés à vos niveaux.",
         "es": "Mazmorras y bandas de Rasganorte, adaptadas a tus niveles.",
@@ -130,7 +130,7 @@
       "name": "NPC Enchanter",
       "description": {
         "en": "An NPC that enchants your gear for you.",
-        "ru": "НПС, который зачаровывает ваше снаряжение.",
+        "ru": "NPC, который зачаровывает ваше снаряжение.",
         "de": "Ein NPC, der deine Ausrüstung für dich verzaubert.",
         "fr": "Un PNJ qui enchante votre équipement pour vous.",
         "es": "Un PNJ que encanta tu equipo por ti.",
@@ -189,7 +189,7 @@
       "description": {
         "en": "Part of Custom Races V2: a second class for the Thin Twins and the Two-Headed Ogre, and two players sharing one character.",
         "ru": "Часть Custom Races V2: второй класс для Хрупких близнецов и Двуглавого огра и один персонаж на двух игроков.",
-        "de": "Teil von Custom Races V2: eine zweite Klasse für die Dünnen Zwillinge und die Zweiköpfige Ogerin sowie zwei Spieler an einer Figur.",
+        "de": "Teil von Custom Races V2: eine zweite Klasse für die Dünnen Zwillinge und den Zweiköpfigen Oger sowie zwei Spieler an einer Figur.",
         "fr": "Partie de Custom Races V2 : une seconde classe pour les Jumeaux maigres et l'Ogre à deux têtes, et deux joueurs pour un personnage.",
         "es": "Parte de Custom Races V2: una segunda clase para los Gemelos delgados y el Ogro de dos cabezas, y dos jugadores en un personaje.",
         "zh": "Custom Races V2 的一部分：为瘦弱双子和双头食人魔提供第二职业，并允许两名玩家共用一个角色。"
@@ -209,7 +209,7 @@
       "name": "Dev Menu",
       "description": {
         "en": "Part of Custom Races V2: the in-game /dev editor for game masters (NPCs, items).",
-        "ru": "Часть Custom Races V2: внутриигровой редактор /dev для гейм-мастеров (НПС, предметы).",
+        "ru": "Часть Custom Races V2: внутриигровой редактор /dev для гейм-мастеров (NPC, предметы).",
         "de": "Teil von Custom Races V2: der /dev-Editor im Spiel für Spielleiter (NPCs, Gegenstände).",
         "fr": "Partie de Custom Races V2 : l'éditeur /dev en jeu pour les maîtres du jeu (PNJ, objets).",
         "es": "Parte de Custom Races V2: el editor /dev del juego para los máster (PNJ, objetos).",
@@ -248,7 +248,7 @@
       "name": "Client compatibility",
       "description": {
         "en": "Client-server link and appearance unlocks.",
-        "ru": "Связь клиента с сервером и разблокировка внешних видов.",
+        "ru": "Связь клиента с сервером и разблокировка обликов.",
         "de": "Verbindung Client–Server und Aussehen-Freischaltungen.",
         "fr": "Lien client-serveur et déblocage des apparences.",
         "es": "Enlace cliente-servidor y desbloqueo de apariencias.",

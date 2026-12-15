@@ -32,11 +32,26 @@
   "copper": "Kupfer"
  },
  "settings": {
-  "SkillChance.Prospecting": {"t": "Fertigkeitszuwachs beim Sondieren", "d": "Sondieren darf die Berufsfertigkeit erhöhen."},
-  "SkillChance.Milling": {"t": "Fertigkeitszuwachs beim Mahlen", "d": "Mahlen darf die Berufsfertigkeit erhöhen."},
-  "SkillGain.Crafting": {"t": "Fertigkeitszuwachs beim Herstellen", "d": "Fertigkeitspunkte pro erfolgreicher Steigerung beim Herstellen."},
-  "SkillGain.Defense": {"t": "Zuwachs der Verteidigungsfertigkeit", "d": "Fertigkeitspunkte pro erfolgreicher Steigerung der Verteidigung."},
-  "SkillGain.Gathering": {"t": "Fertigkeitszuwachs beim Sammeln", "d": "Fertigkeitspunkte pro erfolgreicher Steigerung beim Sammeln."},
+  "SkillChance.Prospecting": {
+   "t": "Fertigkeitszuwachs beim Sondieren",
+   "d": "Sondieren darf die Berufsfertigkeit erhöhen."
+  },
+  "SkillChance.Milling": {
+   "t": "Fertigkeitszuwachs beim Mahlen",
+   "d": "Mahlen darf die Berufsfertigkeit erhöhen."
+  },
+  "SkillGain.Crafting": {
+   "t": "Fertigkeitszuwachs beim Herstellen",
+   "d": "Fertigkeitspunkte pro erfolgreicher Steigerung beim Herstellen."
+  },
+  "SkillGain.Defense": {
+   "t": "Zuwachs der Verteidigungsfertigkeit",
+   "d": "Fertigkeitspunkte pro erfolgreicher Steigerung der Verteidigung."
+  },
+  "SkillGain.Gathering": {
+   "t": "Fertigkeitszuwachs beim Sammeln",
+   "d": "Fertigkeitspunkte pro erfolgreicher Steigerung beim Sammeln."
+  },
   "CoaBots.RandomSpawn.DefaultCount": {
    "t": "Bots pro Erstellungsbefehl",
    "d": "Wie viele Bots der Erstellungsbefehl anlegt, wenn du keine Zahl angibst."
@@ -55,7 +70,7 @@
   },
   "CoaBots.RandomSpawn.AccountPrefix": {
    "t": "Namenspräfix der Bot-Konten",
-   "d": "Bots leben auf Konten, deren Name mit diesem Präfix beginnt. Wird es geändert, melden sich vorhandene Bots nicht mehr automatisch an."
+   "d": "Bots nutzen Konten, deren Name mit diesem Präfix beginnt. Eine Änderung verhindert den automatischen Login bestehender Bots."
   },
   "CoaBots.RandomSpawn.BatchSize": {
    "t": "Bots pro Erstellungsschritt",
@@ -94,8 +109,8 @@
    "d": "Wo die Talent-Builds der Community gespeichert sind. Leer lassen, um die eingebaute Suche zu nutzen."
   },
   "CoaBots.World.Enable": {
-   "t": "Bots streifen durch die Welt",
-   "d": "Untätige Bots erledigen Besorgungen: Sie besuchen Stadtdienste, reisen zu Sammel- oder Grind-Gebieten oder wandern ein wenig umher."
+   "t": "Freie Aktivitäten in der Welt",
+   "d": "Untätige Bots gehen eigenen Aktivitäten nach: Sie nutzen Stadtdienste, reisen zu Sammel- oder Grind-Gebieten oder streifen umher."
   },
   "CoaBots.WorldBrain.Enable": {
    "t": "Quest-KI",
@@ -106,20 +121,20 @@
    "d": "Wie weit ein Bot nach Händlern und Briefkästen sucht."
   },
   "CoaBots.World.AreaRadius": {
-   "t": "Radius des Besorgungsgebiets",
+   "t": "Suchradius für Sammel- und Grind-Gebiete",
    "d": "Wie weit ein Bot nach Sammel- oder Grind-Gebieten sucht."
   },
   "CoaBots.World.ThinkIntervalMs": {
-   "t": "Prüfintervall für Besorgungen",
-   "d": "Wie oft jeder Bot seine Besorgung neu überdenkt."
+   "t": "Prüfintervall für Aktivitäten",
+   "d": "Wie oft jeder Bot seine aktuelle Aktivität überdenkt."
   },
   "CoaBots.World.IdleBeforeErrandMs": {
-   "t": "Leerlaufzeit vor einer Besorgung",
-   "d": "Wie lange ein Bot nichts zu tun finden muss, bevor er eine Besorgung beginnt."
+   "t": "Wartezeit vor neuer Aktivität",
+   "d": "Wie lange ein Bot unbeschäftigt sein muss, bevor er eine neue Aktivität startet."
   },
   "CoaBots.World.VerboseLog": {
-   "t": "Ausführliches Besorgungsprotokoll",
-   "d": "Schreibt jeden Schritt einer Besorgung ins Protokoll. Nützlich zur Fehlersuche, bei vielen Bots aber sehr laut."
+   "t": "Ausführliches Aktivitätsprotokoll",
+   "d": "Schreibt jeden Aktivitätsschritt ins Protokoll. Nützlich zur Fehlersuche, bei vielen Bots aber sehr umfangreich."
   },
   "CoaBots.Combat.VerboseLog": {
    "t": "Ausführliches Kampfprotokoll",
@@ -138,8 +153,8 @@
    "d": "Wie weit ein Bot nach Monstern zum Grinden sucht."
   },
   "CoaBots.Grind.MaxLevelAbove": {
-   "t": "Höchste Monsterstufe fürs Grinden",
-   "d": "Um wie viele Stufen über sich selbst ein Bot beim Grinden kämpft."
+   "t": "Höchste Monsterstufe beim Grinden",
+   "d": "Wie viele Stufen über sich selbst ein Bot beim Grinden Gegner angreift."
   },
   "CoaBots.Healer.CriticalHealPct": {
    "t": "Schwelle für Notheilung",
@@ -271,7 +286,7 @@
   },
   "CoaBots.WorldBrain.HelpOthers": {
    "t": "Bots helfen Spielern in der Nähe",
-   "d": "Ein vorbeikommender Bot steigt in einen Kampf ein, den ein befreundeter Spieler verliert, ohne dessen Beute oder Anrechnung zu nehmen."
+   "d": "Ein vorbeikommender Bot greift ein, wenn ein befreundeter Spieler einen Kampf zu verlieren droht — ohne Beute oder Questfortschritt wegzunehmen."
   },
   "CoaBots.WorldBrain.HelpRadius": {
    "t": "Hilfsentfernung",
@@ -282,8 +297,8 @@
    "d": "Bots helfen, wenn die Gesundheit des kämpfenden Spielers darunter liegt."
   },
   "CoaBots.WorldBrain.ResurrectOthers": {
-   "t": "Bots beleben gefallene Spieler",
-   "d": "Bots, die einen Wiederbelebungszauber kennen, beleben befreundete Leichen."
+   "t": "Bots beleben gefallene Spieler wieder",
+   "d": "Bots mit einem Wiederbelebungszauber beleben gefallene verbündete Spieler wieder."
   },
   "CoaBots.WorldBrain.TemporaryParties": {
    "t": "Vorübergehende Bot-Gruppen",
@@ -334,32 +349,32 @@
    "d": "Wie lange eine ganze Reise in ein Gebiet dauern darf."
   },
   "CoaBots.WorldBrain.Weight.TravelPer100Yards": {
-   "t": "Präferenzgewicht: TravelPer100Yards",
-   "d": "Wie stark Bots diesen Faktor gewichten, wenn sie entscheiden, was sie als Nächstes tun. Nur ändern, wenn du den Planer kennst."
+   "t": "Priorität: Reiseentfernung (je 100 Yards)",
+   "d": "Wie stark Bots diesen Faktor bei der Wahl ihrer nächsten Aktion gewichten. Nur ändern, wenn du den Planer kennst."
   },
   "CoaBots.WorldBrain.Weight.CrowdPerBot": {
-   "t": "Präferenzgewicht: CrowdPerBot",
-   "d": "Wie stark Bots diesen Faktor gewichten, wenn sie entscheiden, was sie als Nächstes tun. Nur ändern, wenn du den Planer kennst."
+   "t": "Priorität: Bot-Dichte in der Nähe",
+   "d": "Wie stark Bots diesen Faktor bei der Wahl ihrer nächsten Aktion gewichten. Nur ändern, wenn du den Planer kennst."
   },
   "CoaBots.WorldBrain.Weight.Overlap": {
-   "t": "Präferenzgewicht: Overlap",
-   "d": "Wie stark Bots diesen Faktor gewichten, wenn sie entscheiden, was sie als Nächstes tun. Nur ändern, wenn du den Planer kennst."
+   "t": "Priorität: Überlappende Questziele",
+   "d": "Wie stark Bots diesen Faktor bei der Wahl ihrer nächsten Aktion gewichten. Nur ändern, wenn du den Planer kennst."
   },
   "CoaBots.WorldBrain.Weight.TurnIn": {
-   "t": "Präferenzgewicht: TurnIn",
-   "d": "Wie stark Bots diesen Faktor gewichten, wenn sie entscheiden, was sie als Nächstes tun. Nur ändern, wenn du den Planer kennst."
+   "t": "Priorität: Quests abgeben",
+   "d": "Wie stark Bots diesen Faktor bei der Wahl ihrer nächsten Aktion gewichten. Nur ändern, wenn du den Planer kennst."
   },
   "CoaBots.WorldBrain.Weight.Accept": {
-   "t": "Präferenzgewicht: Accept",
-   "d": "Wie stark Bots diesen Faktor gewichten, wenn sie entscheiden, was sie als Nächstes tun. Nur ändern, wenn du den Planer kennst."
+   "t": "Priorität: Quests annehmen",
+   "d": "Wie stark Bots diesen Faktor bei der Wahl ihrer nächsten Aktion gewichten. Nur ändern, wenn du den Planer kennst."
   },
   "CoaBots.WorldBrain.Weight.AreaOccupancy": {
-   "t": "Präferenzgewicht: AreaOccupancy",
-   "d": "Wie stark Bots diesen Faktor gewichten, wenn sie entscheiden, was sie als Nächstes tun. Nur ändern, wenn du den Planer kennst."
+   "t": "Priorität: Gebietsauslastung",
+   "d": "Wie stark Bots diesen Faktor bei der Wahl ihrer nächsten Aktion gewichten. Nur ändern, wenn du den Planer kennst."
   },
   "CoaBots.WorldBrain.Weight.TargetReserved": {
-   "t": "Präferenzgewicht: TargetReserved",
-   "d": "Wie stark Bots diesen Faktor gewichten, wenn sie entscheiden, was sie als Nächstes tun. Nur ändern, wenn du den Planer kennst."
+   "t": "Priorität: Ziel bereits reserviert",
+   "d": "Wie stark Bots diesen Faktor bei der Wahl ihrer nächsten Aktion gewichten. Nur ändern, wenn du den Planer kennst."
   },
   "Rate.XP.Kill": {
    "t": "Erfahrung durch Kills",
@@ -422,8 +437,8 @@
    "d": "Wie oft Spielercharaktere gespeichert werden, solange sie online sind."
   },
   "PortableSession.Enable": {
-   "t": "Portable Charaktere (portables Spiel)",
-   "d": "Erlaubt Spielern, mit ihren im Manager gespeicherten portablen Charakteren auf diesem Realm zu spielen."
+   "t": "Portable Charaktere",
+   "d": "Erlaubt Spielern, mit im Manager gespeicherten portablen Charakteren auf diesem Realm zu spielen."
   },
   "CharactersPerAccount": {
    "t": "Charaktere pro Konto",
@@ -503,11 +518,11 @@
   },
   "Ra.Enable": {
    "t": "Remote-Konsole",
-   "d": "Erlaubt dem Manager und Skripten, Befehle an den Server zu senden. Sie lauscht nur auf diesem Computer; lass es dabei."
+   "d": "Erlaubt dem Manager und Skripten, Befehle an den Server zu senden. Nur lokal auf diesem PC erreichbar — am besten aktiviert lassen."
   },
   "Ra.IP": {
    "t": "Adresse der Remote-Konsole",
-   "d": "Adresse, auf der die Remote-Konsole lauscht. Behalte 127.0.0.1, damit sie nicht aus dem Internet erreichbar ist."
+   "d": "Lokale Adresse der Remote-Konsole. 127.0.0.1 beibehalten, damit sie nicht aus dem Internet erreichbar ist."
   },
   "Updates.EnableDatabases": {
    "t": "Automatische Datenbank-Updates",
@@ -555,7 +570,7 @@
   },
   "Rate.XP.Pet": {
    "t": "Begleiter-Erfahrung",
-   "d": "Multiplikator für die Erfahrung, die Begleiter von Jägern erhalten."
+   "d": "Multiplikator für die Erfahrung, die Jägerbegleiter erhalten."
   },
   "Instance.IgnoreLevel": {
    "t": "Stufenanforderungen für Dungeons ignorieren",
@@ -669,7 +684,7 @@
  "presets": {
   "balanced": {
    "t": "Ausgewogen",
-   "d": "Die empfohlene Alltagseinstellung: Quests, Dungeon- und Schlachtfeld-Auffüllung an, ruhige Protokolle."
+   "d": "Empfohlene Alltagseinstellung: Quests, Dungeon- und Schlachtfeld-Auffüllung aktiv, ruhige Protokolle."
   },
   "solo-friendly": {
    "t": "Solo-freundlich",
@@ -681,7 +696,7 @@
   },
   "performance": {
    "t": "Leistung",
-   "d": "Weniger Bots und weniger Bot-Denken, für schwächere Computer."
+   "d": "Weniger Bots und geringerer Rechenaufwand pro Bot — ideal für schwächere Computer."
   },
   "vanilla": {
    "t": "Standardraten",

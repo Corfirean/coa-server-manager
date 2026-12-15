@@ -967,7 +967,7 @@ const es: Partial<Record<keyof typeof en, string>> = {
   "fr.lan.unavailableText": "La dirección seleccionada no está asignada actualmente a ninguna interfaz local detectada. Elige otra dirección o Automática, o conserva esta dirección si así lo deseas.",
   "fr.lan.invalid": "Dirección IPv4 no válida",
   "unsaved.title": "Cambios sin guardar",
-  "unsaved.message": "¿Tienes cambios sin guardar. ¿Quieres guardarlos antes de salir de esta página?",
+  "unsaved.message": "Tienes cambios sin guardar. ¿Quieres guardarlos antes de salir de esta página?",
   "unsaved.saveFailed": "Error al guardar los cambios. Revisa los campos.",
   "crash.autoRestart": "Reinicio automático tras caída",
   "crash.autoRestartDesc": "Reinicia automáticamente el servidor si se detiene de forma inesperada.",
@@ -1146,7 +1146,7 @@ const es: Partial<Record<keyof typeof en, string>> = {
   "serverLogs.cleanNow": "Limpiar registros ({size})",
   "serverLogs.cleaned": "Se limpiaron {freed} de registros.",
   "serverLogs.skippedInUse": "{remaining} están en uso por el servidor en marcha y no se pudieron eliminar.",
-  "mod.requiresSquid": "Activa los bots SQUID para usar Dungeon Clear.",
+  "mod.requiresSquid": "Activa primero los bots SQUID para usar Dungeon Clear.",
 };
 
 export default es;

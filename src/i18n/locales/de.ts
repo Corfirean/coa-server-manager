@@ -837,7 +837,7 @@ const de: Partial<Record<keyof typeof en, string>> = {
   "mod.noSettings": "Keine weiteren Einstellungen. Verwende den Modulschalter oben.",
   "err.bot_modules_conflict.title": "Zwei Bot-Module sind aktiviert",
   "err.bot_modules_conflict.message": "Deaktiviere CoA Companions oder SQUID Playerbots unter Module vor dem Serverstart.",
-  "mod.ahbot.setup": "Modul aktivieren. Der Server legt beim ersten Start selbst einen Auktionscharakter an (Konto AHBOT), eine GUID ist nicht nötig. Ein Charakter bietet in den Auktionshäusern beider Fraktionen an. Der CoA-Filter nutzt Beute-, Händler- und Berufstabellen; Stufengrenzen gelten zusätzlich. Erfordert einen Serverbuild mit CoA-Auktionsfilter und automatischem Auktionscharakter.",
+  "mod.ahbot.setup": "Modul aktivieren. Der Server legt beim ersten Start selbst einen Auktionscharakter an (Konto AHBOT), eine GUID ist nicht nötig. Ein Charakter bietet in den Auktionshäusern beider Fraktionen an. Der CoA-Filter nutzt Beute-, Händler- und Berufstabellen; Stufengrenzen gelten zusätzlich. Erfordert einen Server-Build mit CoA-Auktionsfilter und automatischem Auktionscharakter.",
   "mod.enchanter.add": "Verzauberer platzieren: Stellt euch an die gewünschte Stelle und gebt .npc add 601015 ein",
   "mod.enchanter.remove": "Verzauberer entfernen: Ziel auf den NPC setzen und .npc delete eingeben",
   "mod.ahbot.allSettings": "Alle Auktionseinstellungen",
@@ -967,7 +967,7 @@ const de: Partial<Record<keyof typeof en, string>> = {
   "fr.lan.unavailableText": "Die ausgewählte Adresse ist derzeit keinem erkannten lokalen Netzwerkadapter zugewiesen. Wählen Sie eine andere Adresse oder Automatisch, oder behalten Sie diese Adresse bewusst bei.",
   "fr.lan.invalid": "Ungültige IPv4-Adresse",
   "unsaved.title": "Nicht gespeicherte Änderungen",
-  "unsaved.message": "Sie haben nicht gespeicherte Änderungen. Möchten Sie diese vor dem Verlassen der Seite speichern?",
+  "unsaved.message": "Du hast ungespeicherte Änderungen. Möchtest du sie vor dem Verlassen der Seite speichern?",
   "unsaved.saveFailed": "Änderungen konnten nicht gespeichert werden. Bitte Eingaben überprüfen.",
   "crash.autoRestart": "Automatischer Neustart bei Absturz",
   "crash.autoRestartDesc": "Startet den Server automatisch neu, falls er unerwartet abstürzt.",
@@ -1146,7 +1146,7 @@ const de: Partial<Record<keyof typeof en, string>> = {
   "serverLogs.cleanNow": "Logs bereinigen ({size})",
   "serverLogs.cleaned": "{freed} an Logs bereinigt.",
   "serverLogs.skippedInUse": "{remaining} werden vom laufenden Server verwendet und konnten nicht entfernt werden.",
-  "mod.requiresSquid": "Aktivieren Sie SQUID-Bots, um Dungeon Clear zu verwenden.",
+  "mod.requiresSquid": "Aktiviere zuerst die SQUID-Bots, um Dungeon Clear zu verwenden.",
 };
 
 export default de;

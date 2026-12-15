@@ -447,7 +447,7 @@ const fr: Partial<Record<keyof typeof en, string>> = {
   "set.default": "Par défaut : {v}",
   "set.range": "Plage {min}–{max}",
   "set.badValue": "Le fichier contient une valeur inutilisable ({problem}) ; la valeur par défaut est affichée.",
-  "set.drift": "Modifié à la main dans le fichier généré — le lanceur le réinitialisera au prochain démarrage sauf si vous l’enregistrez ici.",
+  "set.drift": "Modifié manuellement dans le fichier généré — le gestionnaire le réinitialisera au prochain démarrage sauf si vous l’enregistrez ici.",
   "set.reset": "Rétablir la valeur par défaut",
   "set.resetItem": "Rétablir « {name} » par défaut",
   "set.nothingYet": "Rien à configurer pour l’instant",
@@ -1146,7 +1146,7 @@ const fr: Partial<Record<keyof typeof en, string>> = {
   "serverLogs.cleanNow": "Nettoyer les journaux ({size})",
   "serverLogs.cleaned": "{freed} de journaux nettoyés.",
   "serverLogs.skippedInUse": "{remaining} sont utilisés par le serveur en cours et n’ont pas pu être supprimés.",
-  "mod.requiresSquid": "Activez les bots SQUID pour utiliser Dungeon Clear.",
+  "mod.requiresSquid": "Activez d’abord les bots SQUID pour utiliser Dungeon Clear.",
 };
 
 export default fr;

@@ -969,7 +969,7 @@ const zh = {
   "fr.lan.unavailableText": "所选地址目前未分配给检测到的本地网络接口。请选择其他地址、切换到自动，或有意保留此地址。",
   "fr.lan.invalid": "无效的 IPv4 地址",
   "unsaved.title": "未保存的修改",
-  "unsaved.message": "您有未保存的修改。是否在离开前保存？",
+  "unsaved.message": "你有未保存的修改。是否在离开前保存？",
   "unsaved.saveFailed": "保存失败，请检查填写内容。",
   "crash.autoRestart": "崩溃后自动重启",
   "crash.autoRestartDesc": "如果服务器意外崩溃或停止，自动重新拉起。",

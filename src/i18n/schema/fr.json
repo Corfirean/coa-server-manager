@@ -12,7 +12,7 @@
   "bots.battlegrounds": "Champs de bataille",
   "bots.social": "Comportement social",
   "bots.advanced": "Avancé",
-  "server.gameplay": "Jeu",
+  "server.gameplay": "Système de jeu",
   "server.rates": "Taux",
   "server.characters": "Personnages",
   "server.world": "Monde",
@@ -32,11 +32,26 @@
   "copper": "cuivre"
  },
  "settings": {
-  "SkillChance.Prospecting": {"t": "Progression avec la prospection", "d": "Permettre à la prospection d’améliorer la compétence de métier."},
-  "SkillChance.Milling": {"t": "Progression avec la mouture", "d": "Permettre à la mouture d’améliorer la compétence de métier."},
-  "SkillGain.Crafting": {"t": "Gain de compétence en fabrication", "d": "Points accordés lors d’une progression réussie en fabrication."},
-  "SkillGain.Defense": {"t": "Gain de compétence en défense", "d": "Points accordés lors d’une progression réussie en défense."},
-  "SkillGain.Gathering": {"t": "Gain de compétence en récolte", "d": "Points accordés lors d’une progression réussie en récolte."},
+  "SkillChance.Prospecting": {
+   "t": "Progression avec la prospection",
+   "d": "Permettre à la prospection d’améliorer la compétence de métier."
+  },
+  "SkillChance.Milling": {
+   "t": "Progression avec la mouture",
+   "d": "Permettre à la mouture d’améliorer la compétence de métier."
+  },
+  "SkillGain.Crafting": {
+   "t": "Gain de compétence en fabrication",
+   "d": "Points accordés lors d’une progression réussie en fabrication."
+  },
+  "SkillGain.Defense": {
+   "t": "Gain de compétence en défense",
+   "d": "Points accordés lors d’une progression réussie en défense."
+  },
+  "SkillGain.Gathering": {
+   "t": "Gain de compétence en récolte",
+   "d": "Points accordés lors d’une progression réussie en récolte."
+  },
   "CoaBots.RandomSpawn.DefaultCount": {
    "t": "Bots créés par commande",
    "d": "Nombre de bots que la commande de création crée quand vous n’indiquez pas de nombre."
@@ -54,8 +69,8 @@
    "d": "Les bots tout juste créés se connectent immédiatement au lieu d’attendre dans la base de données."
   },
   "CoaBots.RandomSpawn.AccountPrefix": {
-   "t": "Préfixe des noms de comptes de bots",
-   "d": "Les bots vivent sur des comptes dont le nom commence par ce préfixe. Le modifier empêche les bots existants de se connecter automatiquement."
+   "t": "Préfixe des comptes de bots",
+   "d": "Les bots utilisent des comptes commençant par ce préfixe. Le modifier empêche la connexion automatique des bots existants."
   },
   "CoaBots.RandomSpawn.BatchSize": {
    "t": "Bots créés par étape",
@@ -94,8 +109,8 @@
    "d": "Emplacement des builds de talents de la communauté. Laissez vide pour utiliser la recherche intégrée."
   },
   "CoaBots.World.Enable": {
-   "t": "Les bots se promènent dans le monde",
-   "d": "Les bots inactifs font des courses : ils visitent les services de la ville, vont vers des zones de récolte ou de farm, ou se promènent un peu."
+   "t": "Activités libres dans le monde",
+   "d": "Les bots inactifs vaquent à leurs occupations : services en ville, zones de récolte ou de farm, ou simple promenade."
   },
   "CoaBots.WorldBrain.Enable": {
    "t": "IA de quêtes",
@@ -106,20 +121,20 @@
    "d": "Jusqu’où un bot cherche des marchands et des boîtes aux lettres."
   },
   "CoaBots.World.AreaRadius": {
-   "t": "Rayon de la zone de courses",
-   "d": "Jusqu’où un bot cherche des zones de récolte ou de farm."
+   "t": "Rayon des zones d’activité",
+   "d": "Distance maximale à laquelle un bot cherche des zones de récolte ou de farm."
   },
   "CoaBots.World.ThinkIntervalMs": {
-   "t": "Intervalle de vérification des courses",
-   "d": "Fréquence à laquelle chaque bot reconsidère sa course."
+   "t": "Intervalle de choix d’activité",
+   "d": "Fréquence à laquelle chaque bot réévalue son activité en cours."
   },
   "CoaBots.World.IdleBeforeErrandMs": {
-   "t": "Inactivité avant une course",
-   "d": "Durée pendant laquelle un bot ne doit rien trouver à faire avant de commencer une course."
+   "t": "Délai d’inactivité avant action",
+   "d": "Temps pendant lequel un bot reste inoccupé avant de lancer une activité."
   },
   "CoaBots.World.VerboseLog": {
-   "t": "Journal détaillé des courses",
-   "d": "Écrit chaque étape des courses dans le journal. Utile pour le débogage, bruyant avec beaucoup de bots."
+   "t": "Journal détaillé d’activité",
+   "d": "Enregistre chaque étape d’activité dans le journal. Utile pour le débogage, mais très verbeux avec beaucoup de bots."
   },
   "CoaBots.Combat.VerboseLog": {
    "t": "Journal détaillé des combats",
@@ -271,7 +286,7 @@
   },
   "CoaBots.WorldBrain.HelpOthers": {
    "t": "Les bots aident les joueurs proches",
-   "d": "Un bot de passage rejoint un combat qu’un joueur ami est en train de perdre, sans prendre son butin ni son crédit."
+   "d": "Un bot de passage vient en aide à un joueur allié en difficulté, sans prendre ni son butin ni sa progression de quête."
   },
   "CoaBots.WorldBrain.HelpRadius": {
    "t": "Distance d’aide",
@@ -282,8 +297,8 @@
    "d": "Les bots aident quand la vie du joueur qui combat est inférieure à cette valeur."
   },
   "CoaBots.WorldBrain.ResurrectOthers": {
-   "t": "Les bots ressuscitent les joueurs tombés",
-   "d": "Les bots qui connaissent un sort de résurrection relèvent les cadavres amis."
+   "t": "Les bots ressuscitent les alliés tombés",
+   "d": "Les bots disposant d’un sort de résurrection relèvent les joueurs alliés tombés au combat."
   },
   "CoaBots.WorldBrain.TemporaryParties": {
    "t": "Groupes de bots temporaires",
@@ -334,36 +349,36 @@
    "d": "Durée maximale d’un trajet complet vers une zone."
   },
   "CoaBots.WorldBrain.Weight.TravelPer100Yards": {
-   "t": "Poids de préférence : TravelPer100Yards",
-   "d": "Importance que les bots accordent à ce facteur pour choisir ce qu’ils font ensuite. Ne modifiez que si vous connaissez le planificateur."
+   "t": "Priorité : distance de trajet (par 100 yards)",
+   "d": "Importance accordée par le planificateur à ce critère pour choisir l’action suivante. À modifier uniquement si vous maîtrisez le planificateur."
   },
   "CoaBots.WorldBrain.Weight.CrowdPerBot": {
-   "t": "Poids de préférence : CrowdPerBot",
-   "d": "Importance que les bots accordent à ce facteur pour choisir ce qu’ils font ensuite. Ne modifiez que si vous connaissez le planificateur."
+   "t": "Priorité : densité de bots à proximité",
+   "d": "Importance accordée par le planificateur à ce critère pour choisir l’action suivante. À modifier uniquement si vous maîtrisez le planificateur."
   },
   "CoaBots.WorldBrain.Weight.Overlap": {
-   "t": "Poids de préférence : Overlap",
-   "d": "Importance que les bots accordent à ce facteur pour choisir ce qu’ils font ensuite. Ne modifiez que si vous connaissez le planificateur."
+   "t": "Priorité : chevauchement des quêtes",
+   "d": "Importance accordée par le planificateur à ce critère pour choisir l’action suivante. À modifier uniquement si vous maîtrisez le planificateur."
   },
   "CoaBots.WorldBrain.Weight.TurnIn": {
-   "t": "Poids de préférence : TurnIn",
-   "d": "Importance que les bots accordent à ce facteur pour choisir ce qu’ils font ensuite. Ne modifiez que si vous connaissez le planificateur."
+   "t": "Priorité : remise des quêtes",
+   "d": "Importance accordée par le planificateur à ce critère pour choisir l’action suivante. À modifier uniquement si vous maîtrisez le planificateur."
   },
   "CoaBots.WorldBrain.Weight.Accept": {
-   "t": "Poids de préférence : Accept",
-   "d": "Importance que les bots accordent à ce facteur pour choisir ce qu’ils font ensuite. Ne modifiez que si vous connaissez le planificateur."
+   "t": "Priorité : prise de quêtes",
+   "d": "Importance accordée par le planificateur à ce critère pour choisir l’action suivante. À modifier uniquement si vous maîtrisez le planificateur."
   },
   "CoaBots.WorldBrain.Weight.AreaOccupancy": {
-   "t": "Poids de préférence : AreaOccupancy",
-   "d": "Importance que les bots accordent à ce facteur pour choisir ce qu’ils font ensuite. Ne modifiez que si vous connaissez le planificateur."
+   "t": "Priorité : occupation de la zone",
+   "d": "Importance accordée par le planificateur à ce critère pour choisir l’action suivante. À modifier uniquement si vous maîtrisez le planificateur."
   },
   "CoaBots.WorldBrain.Weight.TargetReserved": {
-   "t": "Poids de préférence : TargetReserved",
-   "d": "Importance que les bots accordent à ce facteur pour choisir ce qu’ils font ensuite. Ne modifiez que si vous connaissez le planificateur."
+   "t": "Priorité : cible déjà réservée",
+   "d": "Importance accordée par le planificateur à ce critère pour choisir l’action suivante. À modifier uniquement si vous maîtrisez le planificateur."
   },
   "Rate.XP.Kill": {
-   "t": "Expérience des morts",
-   "d": "Multiplicateur de l’expérience gagnée en tuant des monstres. 1 est normal."
+   "t": "Expérience par élimination",
+   "d": "Multiplicateur d’expérience gagnée en tuant des monstres. 1 correspond au taux normal."
   },
   "Rate.XP.Quest": {
    "t": "Expérience des quêtes",
@@ -378,12 +393,12 @@
    "d": "Multiplicateur de l’expérience de la découverte de nouvelles zones."
   },
   "Rate.Drop.Item.Normal": {
-   "t": "Taux de butin d’objets",
-   "d": "Multiplicateur de la fréquence de chute des objets de qualité normale."
+   "t": "Taux d’obtention d’objets communs",
+   "d": "Multiplicateur de fréquence d’obtention des objets de qualité normale."
   },
   "Rate.Drop.Money": {
-   "t": "Taux de butin d’or",
-   "d": "Multiplicateur de l’or laissé par les monstres."
+   "t": "Multiplicateur d’or",
+   "d": "Multiplicateur de la quantité d’or laissée par les monstres."
   },
   "Rate.Honor": {
    "t": "Gain d’honneur",
@@ -422,8 +437,8 @@
    "d": "Fréquence de sauvegarde des personnages des joueurs pendant qu’ils sont en ligne."
   },
   "PortableSession.Enable": {
-   "t": "Personnages portables (jeu portable)",
-   "d": "Permet aux joueurs de jouer sur ce royaume avec des personnages portables enregistrés dans leur Manager."
+   "t": "Personnages portables",
+   "d": "Permet aux joueurs de jouer sur ce royaume avec les personnages portables enregistrés dans leur gestionnaire."
   },
   "CharactersPerAccount": {
    "t": "Personnages par compte",
@@ -503,11 +518,11 @@
   },
   "Ra.Enable": {
    "t": "Console distante",
-   "d": "Permet au Manager et aux scripts d’envoyer des commandes au serveur. Elle n’écoute que cet ordinateur ; laissez-la ainsi."
+   "d": "Permet au gestionnaire et aux scripts d’envoyer des commandes au serveur. Accessible uniquement en local — laissez activé."
   },
   "Ra.IP": {
    "t": "Adresse de la console distante",
-   "d": "Adresse sur laquelle écoute la console distante. Gardez 127.0.0.1 pour qu’elle ne soit pas accessible depuis Internet."
+   "d": "Adresse d’écoute de la console distante. Conservez 127.0.0.1 afin qu’elle reste inaccessible depuis Internet."
   },
   "Updates.EnableDatabases": {
    "t": "Mises à jour automatiques des bases de données",
@@ -518,20 +533,20 @@
    "d": "Nombre de cœurs du processeur utilisés par le monde pour mettre à jour les cartes. Les compagnons répartis sur plusieurs cartes vont nettement plus vite avec plus d’un cœur. Pris en compte au redémarrage du serveur de monde."
   },
   "Rate.Drop.Item.Uncommon": {
-   "t": "Taux de butin des objets inhabituels",
-   "d": "Multiplicateur de la fréquence de butin des objets inhabituels (verts)."
+   "t": "Taux d’obtention : objets inhabituels",
+   "d": "Multiplicateur d’obtention des objets inhabituels (verts)."
   },
   "Rate.Drop.Item.Rare": {
-   "t": "Taux de butin des objets rares",
-   "d": "Multiplicateur de la fréquence de butin des objets rares (bleus)."
+   "t": "Taux d’obtention : objets rares",
+   "d": "Multiplicateur d’obtention des objets rares (bleus)."
   },
   "Rate.Drop.Item.Epic": {
-   "t": "Taux de butin des objets épiques",
-   "d": "Multiplicateur de la fréquence de butin des objets épiques (violets)."
+   "t": "Taux d’obtention : objets épiques",
+   "d": "Multiplicateur d’obtention des objets épiques (violets)."
   },
   "Rate.Drop.Item.Legendary": {
-   "t": "Taux de butin des objets légendaires",
-   "d": "Multiplicateur de la fréquence de butin des objets légendaires (orange)."
+   "t": "Taux d’obtention : objets légendaires",
+   "d": "Multiplicateur d’obtention des objets légendaires (orange)."
   },
   "Rate.Talent": {
    "t": "Points de talent standards (AzerothCore)",
@@ -669,7 +684,7 @@
  "presets": {
   "balanced": {
    "t": "Équilibré",
-   "d": "La configuration recommandée au quotidien : quêtes, complétion des donjons et des champs de bataille activées, journaux discrets."
+   "d": "Configuration recommandée au quotidien : quêtes, remplissage des donjons et champs de bataille activés, journaux discrets."
   },
   "solo-friendly": {
    "t": "Adapté au solo",
@@ -681,7 +696,7 @@
   },
   "performance": {
    "t": "Performances",
-   "d": "Moins de bots et moins de réflexion des bots, pour les ordinateurs plus modestes."
+   "d": "Moins de bots et moins de calculs par bot — idéal pour les configurations modestes."
   },
   "vanilla": {
    "t": "Taux standard",

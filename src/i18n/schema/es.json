@@ -32,11 +32,26 @@
   "copper": "cobre"
  },
  "settings": {
-  "SkillChance.Prospecting": {"t": "Mejora de habilidad al prospectar", "d": "Permitir que prospectar aumente la habilidad de profesión."},
-  "SkillChance.Milling": {"t": "Mejora de habilidad al moler", "d": "Permitir que moler aumente la habilidad de profesión."},
-  "SkillGain.Crafting": {"t": "Puntos de habilidad al fabricar", "d": "Puntos otorgados por una mejora de habilidad al fabricar."},
-  "SkillGain.Defense": {"t": "Puntos de habilidad de defensa", "d": "Puntos otorgados por una mejora de habilidad de defensa."},
-  "SkillGain.Gathering": {"t": "Puntos de habilidad al recolectar", "d": "Puntos otorgados por una mejora de habilidad al recolectar."},
+  "SkillChance.Prospecting": {
+   "t": "Mejora de habilidad al prospectar",
+   "d": "Permitir que prospectar aumente la habilidad de profesión."
+  },
+  "SkillChance.Milling": {
+   "t": "Mejora de habilidad al moler",
+   "d": "Permitir que moler aumente la habilidad de profesión."
+  },
+  "SkillGain.Crafting": {
+   "t": "Puntos de habilidad al fabricar",
+   "d": "Puntos otorgados por una mejora de habilidad al fabricar."
+  },
+  "SkillGain.Defense": {
+   "t": "Puntos de habilidad de defensa",
+   "d": "Puntos otorgados por una mejora de habilidad de defensa."
+  },
+  "SkillGain.Gathering": {
+   "t": "Puntos de habilidad al recolectar",
+   "d": "Puntos otorgados por una mejora de habilidad al recolectar."
+  },
   "CoaBots.RandomSpawn.DefaultCount": {
    "t": "Bots creados por comando",
    "d": "Cuántos bots crea el comando de creación cuando no indicas un número."
@@ -54,8 +69,8 @@
    "d": "Los bots recién creados inician sesión de inmediato en lugar de esperar en la base de datos."
   },
   "CoaBots.RandomSpawn.AccountPrefix": {
-   "t": "Prefijo de los nombres de cuenta de bots",
-   "d": "Los bots viven en cuentas cuyo nombre empieza por este prefijo. Cambiarlo hace que los bots existentes dejen de conectarse automáticamente."
+   "t": "Prefijo de cuentas de bots",
+   "d": "Los bots usan cuentas cuyo nombre empieza por este prefijo. Cambiarlo impide la conexión automática de los bots actuales."
   },
   "CoaBots.RandomSpawn.BatchSize": {
    "t": "Bots creados por paso",
@@ -94,8 +109,8 @@
    "d": "Dónde se guardan las builds de talentos de la comunidad. Déjalo vacío para usar la búsqueda integrada."
   },
   "CoaBots.World.Enable": {
-   "t": "Los bots vagan por el mundo",
-   "d": "Los bots inactivos hacen recados: visitan servicios de la ciudad, viajan a zonas de recolección o de farmeo o deambulan un poco."
+   "t": "Actividades libres en el mundo",
+   "d": "Los bots inactivos realizan actividades: visitan servicios urbanos, van a zonas de recolección o farmeo, o pasean por el mundo."
   },
   "CoaBots.WorldBrain.Enable": {
    "t": "IA de misiones",
@@ -106,20 +121,20 @@
    "d": "Hasta dónde busca un bot vendedores y buzones."
   },
   "CoaBots.World.AreaRadius": {
-   "t": "Radio de la zona de recados",
-   "d": "Hasta dónde busca un bot zonas de recolección o de farmeo."
+   "t": "Radio de zonas de actividad",
+   "d": "Distancia hasta la que un bot busca zonas de recolección o de farmeo."
   },
   "CoaBots.World.ThinkIntervalMs": {
-   "t": "Intervalo de revisión de recados",
-   "d": "Con qué frecuencia cada bot reconsidera su recado."
+   "t": "Intervalo de elección de actividad",
+   "d": "Con qué frecuencia cada bot reconsidera su actividad actual."
   },
   "CoaBots.World.IdleBeforeErrandMs": {
-   "t": "Inactividad antes de un recado",
-   "d": "Cuánto tiempo debe un bot no encontrar nada que hacer antes de empezar un recado."
+   "t": "Inactividad antes de actuar",
+   "d": "Tiempo que pasa un bot sin tareas antes de iniciar una actividad libre."
   },
   "CoaBots.World.VerboseLog": {
-   "t": "Registro detallado de recados",
-   "d": "Escribe cada paso de los recados en el registro. Útil para depurar, ruidoso con muchos bots."
+   "t": "Registro detallado de actividad",
+   "d": "Anota cada paso de la actividad en el registro. Útil para depurar, aunque genera mucho texto con muchos bots."
   },
   "CoaBots.Combat.VerboseLog": {
    "t": "Registro detallado de combate",
@@ -198,20 +213,20 @@
    "d": "No se aceptan las misiones cuyos objetivos estén más lejos."
   },
   "CoaBots.WorldBrain.GiverSearchRadius": {
-   "t": "Radio de búsqueda de dadores de misiones",
-   "d": "Hasta dónde busca un bot a quienes dan misiones."
+   "t": "Radio de búsqueda de PNJ de misiones",
+   "d": "Distancia hasta la que un bot busca PNJ que otorgan misiones."
   },
   "CoaBots.WorldBrain.MaxBadAreasPerObjective": {
-   "t": "Zonas probadas por objetivo",
-   "d": "Cuántas zonas descarta un bot antes de dejar la misión aparcada."
+   "t": "Zonas fallidas por objetivo",
+   "d": "Cuántas zonas sin éxito prueba un bot antes de posponer la misión."
   },
   "CoaBots.WorldBrain.QuestSuspendMs": {
-   "t": "Tiempo aparcada (corto)",
-   "d": "Cuánto tiempo se aparca una misión después de que el bot renuncie a ella."
+   "t": "Pausa de misión (corta)",
+   "d": "Tiempo que se pospone una misión tras abandonarla temporalmente."
   },
   "CoaBots.WorldBrain.QuestSuspendMaxMs": {
-   "t": "Tiempo aparcada (largo)",
-   "d": "El máximo tiempo que una misión puede quedar aparcada tras fallos repetidos."
+   "t": "Pausa de misión (larga)",
+   "d": "Tiempo máximo que una misión puede quedar pospuesta tras fallos repetidos."
   },
   "CoaBots.LfgFill.Enable": {
    "t": "Relleno con bots del Buscador de mazmorras",
@@ -271,7 +286,7 @@
   },
   "CoaBots.WorldBrain.HelpOthers": {
    "t": "Los bots ayudan a jugadores cercanos",
-   "d": "Un bot que pasa por allí se une a un combate que un jugador amigo está perdiendo, sin quedarse con su botín ni su crédito."
+   "d": "Un bot que pasa cerca ayuda a un jugador aliado en apuros, sin quitarle el botín ni el progreso de misión."
   },
   "CoaBots.WorldBrain.HelpRadius": {
    "t": "Distancia de ayuda",
@@ -282,8 +297,8 @@
    "d": "Los bots ayudan cuando la salud del jugador que combate está por debajo de este valor."
   },
   "CoaBots.WorldBrain.ResurrectOthers": {
-   "t": "Los bots resucitan a jugadores caídos",
-   "d": "Los bots que conocen un hechizo de resurrección reviven cadáveres amigos."
+   "t": "Los bots resucitan a aliados caídos",
+   "d": "Los bots con hechizos de resurrección reviven a los jugadores aliados caídos."
   },
   "CoaBots.WorldBrain.TemporaryParties": {
    "t": "Grupos temporales de bots",
@@ -334,36 +349,36 @@
    "d": "Cuánto puede durar todo un viaje a una zona."
   },
   "CoaBots.WorldBrain.Weight.TravelPer100Yards": {
-   "t": "Peso de preferencia: TravelPer100Yards",
-   "d": "Cuánto peso dan los bots a este factor al elegir qué hacer a continuación. Cámbialo solo si conoces el planificador."
+   "t": "Prioridad: distancia de viaje (cada 100 yardas)",
+   "d": "Peso que el planificador da a este factor al decidir la siguiente acción. Cámbialo solo si conoces cómo funciona el planificador."
   },
   "CoaBots.WorldBrain.Weight.CrowdPerBot": {
-   "t": "Peso de preferencia: CrowdPerBot",
-   "d": "Cuánto peso dan los bots a este factor al elegir qué hacer a continuación. Cámbialo solo si conoces el planificador."
+   "t": "Prioridad: densidad de bots cerca",
+   "d": "Peso que el planificador da a este factor al decidir la siguiente acción. Cámbialo solo si conoces cómo funciona el planificador."
   },
   "CoaBots.WorldBrain.Weight.Overlap": {
-   "t": "Peso de preferencia: Overlap",
-   "d": "Cuánto peso dan los bots a este factor al elegir qué hacer a continuación. Cámbialo solo si conoces el planificador."
+   "t": "Prioridad: coincidencia de ruta",
+   "d": "Peso que el planificador da a este factor al decidir la siguiente acción. Cámbialo solo si conoces cómo funciona el planificador."
   },
   "CoaBots.WorldBrain.Weight.TurnIn": {
-   "t": "Peso de preferencia: TurnIn",
-   "d": "Cuánto peso dan los bots a este factor al elegir qué hacer a continuación. Cámbialo solo si conoces el planificador."
+   "t": "Prioridad: entrega de misiones",
+   "d": "Peso que el planificador da a este factor al decidir la siguiente acción. Cámbialo solo si conoces cómo funciona el planificador."
   },
   "CoaBots.WorldBrain.Weight.Accept": {
-   "t": "Peso de preferencia: Accept",
-   "d": "Cuánto peso dan los bots a este factor al elegir qué hacer a continuación. Cámbialo solo si conoces el planificador."
+   "t": "Prioridad: aceptación de misiones",
+   "d": "Peso que el planificador da a este factor al decidir la siguiente acción. Cámbialo solo si conoces cómo funciona el planificador."
   },
   "CoaBots.WorldBrain.Weight.AreaOccupancy": {
-   "t": "Peso de preferencia: AreaOccupancy",
-   "d": "Cuánto peso dan los bots a este factor al elegir qué hacer a continuación. Cámbialo solo si conoces el planificador."
+   "t": "Prioridad: ocupación de la zona",
+   "d": "Peso que el planificador da a este factor al decidir la siguiente acción. Cámbialo solo si conoces cómo funciona el planificador."
   },
   "CoaBots.WorldBrain.Weight.TargetReserved": {
-   "t": "Peso de preferencia: TargetReserved",
-   "d": "Cuánto peso dan los bots a este factor al elegir qué hacer a continuación. Cámbialo solo si conoces el planificador."
+   "t": "Prioridad: objetivo ya reservado",
+   "d": "Peso que el planificador da a este factor al decidir la siguiente acción. Cámbialo solo si conoces cómo funciona el planificador."
   },
   "Rate.XP.Kill": {
-   "t": "Experiencia por muertes",
-   "d": "Multiplicador de la experiencia ganada al matar monstruos. 1 es lo normal."
+   "t": "Experiencia al matar enemigos",
+   "d": "Multiplicador de la experiencia ganada al derrotar monstruos. 1 es el valor normal."
   },
   "Rate.XP.Quest": {
    "t": "Experiencia por misiones",
@@ -422,8 +437,8 @@
    "d": "Con qué frecuencia se guardan los personajes de los jugadores mientras están conectados."
   },
   "PortableSession.Enable": {
-   "t": "Personajes portátiles (juego portátil)",
-   "d": "Permite a los jugadores jugar en este reino con personajes portátiles guardados en su Manager."
+   "t": "Personajes portátiles",
+   "d": "Permite a los jugadores usar en este reino los personajes portátiles guardados en su gestor."
   },
   "CharactersPerAccount": {
    "t": "Personajes por cuenta",
@@ -503,11 +518,11 @@
   },
   "Ra.Enable": {
    "t": "Consola remota",
-   "d": "Permite que el Manager y los scripts envíen comandos al servidor. Solo escucha en este equipo; déjalo así."
+   "d": "Permite al gestor y a los scripts enviar comandos al servidor. Solo acepta conexiones locales; déjalo activado."
   },
   "Ra.IP": {
    "t": "Dirección de la consola remota",
-   "d": "Dirección en la que escucha la consola remota. Mantén 127.0.0.1 para que no sea accesible desde internet."
+   "d": "Dirección en la que escucha la consola remota. Mantén 127.0.0.1 para evitar acceso desde internet."
   },
   "Updates.EnableDatabases": {
    "t": "Actualizaciones automáticas de bases de datos",
@@ -669,7 +684,7 @@
  "presets": {
   "balanced": {
    "t": "Equilibrado",
-   "d": "La configuración recomendada para el día a día: misiones, relleno de mazmorras y de campos de batalla activados, registros discretos."
+   "d": "Configuración recomendada para jugar a diario: misiones, relleno de mazmorras y campos de batalla activos, registros mínimos."
   },
   "solo-friendly": {
    "t": "Apto para jugar solo",
@@ -681,7 +696,7 @@
   },
   "performance": {
    "t": "Rendimiento",
-   "d": "Menos bots y menos cálculo de los bots, para equipos más modestos."
+   "d": "Menos bots y menor carga de cálculo por bot — ideal para equipos modestos."
   },
   "vanilla": {
    "t": "Tasas estándar",
