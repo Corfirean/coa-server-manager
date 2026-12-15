@@ -160,6 +160,7 @@ const OFFICIAL_IDS = new Set([
   "ah-bot",
   "npc-enchanter",
   "playerbots",
+  "mod-pbc",
   "custom-races",
   "time-is-time",
   "client-compat",
@@ -285,6 +286,27 @@ const VERIFIED_CATALOG: VerifiedCatalogModule[] = [
     canInstall: true,
     isOfficial: true,
     icon: "swords",
+  },
+  {
+    id: "mod-pbc",
+    name: "Playerbot Characters",
+    repo: "https://github.com/deseven/mod-pbc",
+    category: "official",
+    description: {
+      ru: "Подключает языковые модели (LLM) к ботам CoA Companions и SQUID Playerbots: живые диалоги, характеры и долгосрочная память.",
+      en: "Connects LLMs to CoA Companions and SQUID Playerbots for natural dialogue, distinct personalities, and persistent memory.",
+    },
+    qualification: "OPTIMIZED_COA",
+    tier: "Core Module",
+    verificationLevel: "PRODUCTION_SUPPORTED",
+    notes: {
+      ru: "Встроен в ядро CoA и совместим с обоими типами ботов. После включения настройте подключение к OpenAI-совместимому API или локальной модели.",
+      en: "Built into the CoA core and compatible with both bot systems. Configure an OpenAI-compatible or local model endpoint after enabling.",
+    },
+    sqlRequired: true,
+    canInstall: true,
+    isOfficial: true,
+    icon: "bot",
   },
   {
     id: "custom-races",
@@ -488,6 +510,7 @@ function CoaStatusBadge({ status, conflictReason }: { status: CoaCompatibilitySt
 const CURATED_CATEGORY: Record<string, string> = {
   companions: "bots",
   playerbots: "bots",
+  "mod-pbc": "bots",
   "content-scaling": "pve",
   "tbc-content": "pve",
   "wotlk-content": "pve",
@@ -2167,7 +2190,7 @@ export function ModulesPage({
                       </Button>
                     ) : (item.id === "tbc-content" || item.id === "wotlk-content") && !isScalingInstalled ? (
                       <span className="px-2 text-xs text-muted">{locale === "ru" ? "Нужен Content Scaling" : "Needs Content Scaling"}</span>
-                    ) : item.id === "tbc-content" || item.id === "wotlk-content" || item.id === "time-is-time" ? (
+                    ) : item.id === "tbc-content" || item.id === "wotlk-content" || item.id === "time-is-time" || item.id === "mod-pbc" ? (
                       <Button size="sm" variant="primary" onClick={() => void enable(item.id)} className="h-7 px-3 text-xs">
                         {locale === "ru" ? "Включить" : "Enable"}
                       </Button>

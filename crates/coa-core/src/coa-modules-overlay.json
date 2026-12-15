@@ -21,6 +21,12 @@
       "reason": "SQUID's Playerbots with full autonomous AI. Mutually exclusive with CoA Companions."
     },
     {
+      "repo_slug": "deseven/mod-pbc",
+      "status": "Recommended",
+      "is_recommended": true,
+      "reason": "Playerbot Characters (LLM): живые диалоги, характеры и память для ботов CoA Companions и SQUID Playerbots (требует подключения модели)."
+    },
+    {
       "repo_slug": "corfirean/azerothcore-wotlk-coa",
       "status": "Recommended",
       "is_recommended": true,
