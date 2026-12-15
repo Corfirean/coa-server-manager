@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 mod browse_preferences;
 mod docker_install;
+mod preview_migration;
 mod window_preferences;
 
 use coa_core::backup::{self, Kind, RecoveryPoint, Trigger, VerifyReport};
@@ -357,6 +358,17 @@ fn data_dir() -> PathBuf {
     {
         return dir;
     }
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    #[cfg(not(windows))]
+    let base = unix_data_home(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"));
+    base.join("CSMModulesPreview")
+}
+
+#[allow(dead_code)]
+fn preview_data_dir() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
@@ -4026,6 +4038,17 @@ pub fn run() {
         })
         .setup(|app| {
             let dir = data_dir();
+            if std::env::var_os("COA_MANAGER_DATA_DIR").is_none() {
+                let migrated = preview_migration::migrate_if_needed(&preview_data_dir(), &dir);
+                if migrated.migrated {
+                    tracing::info!(
+                        servers_added = migrated.servers_added,
+                        files_copied = migrated.files_copied,
+                        dirs_copied = migrated.dirs_copied,
+                        "Migrated CSM Modules Preview data into manager data directory"
+                    );
+                }
+            }
             // Crash safety: recover any unfinished client realmlist overrides from previous abnormal termination
             let _ = coa_core::client::revert_realmlist_override(&dir);
             let portable = start_portable(&dir);

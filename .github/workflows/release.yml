@@ -1,7 +1,8 @@
 name: release
-# Builds the signed Windows installer and the updater manifest (latest.json) for CoA Server Manager itself.
-# Trigger: push a tag like v0.2.0, or run it by hand. The installer is signed with the updater key (secrets below);
-# server packages are a separate pipeline in coa-server-build.
+# Builds the signed Windows (NSIS) installer and Linux (AppImage) + unified updater manifest (latest.json) for CoA Server Manager.
+# Trigger: push a tag like v1.0.0, or run it by hand. Both installers are signed with TAURI_SIGNING_PRIVATE_KEY.
+# When COA_SERVER_BUILD_TOKEN is available and update_preview_bridge=true, publishing also updates
+# Corfirean/coa-server-build branch preview/modules-v2 updates/csm-preview-app-latest.json so CSM Modules Preview users update cleanly.
 on:
   push:
     tags: ['v*']
@@ -11,6 +12,10 @@ on:
         description: Publish the GitHub release (leave off to prepare signed artifacts)
         type: boolean
         default: false
+      update_preview_bridge:
+        description: Also point CSM Modules Preview updater manifest to this release (requires COA_SERVER_BUILD_TOKEN)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -20,41 +25,52 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.intent.outputs.build }}
+      version: ${{ steps.intent.outputs.version }}
+      tag: ${{ steps.intent.outputs.tag }}
+      publish: ${{ steps.intent.outputs.publish }}
+      update_preview_bridge: ${{ steps.intent.outputs.update_preview_bridge }}
     steps:
+      - uses: actions/checkout@v7
       - id: intent
         name: Keep already published release assets immutable
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUEST_PUBLISH: ${{ inputs.publish_release && 'true' || 'false' }}
+          REQUEST_PUBLISH: ${{ (github.event_name == 'push' || inputs.publish_release) && 'true' || 'false' }}
+          REQUEST_BRIDGE: ${{ (github.event_name == 'push' || inputs.update_preview_bridge) && 'true' || 'false' }}
         run: |
           python3 - <<'PY'
           import json, os, subprocess
+          pkg_version = json.loads(open('package.json', encoding='utf-8').read())['version']
+          conf_version = json.loads(open('src-tauri/tauri.conf.json', encoding='utf-8').read())['version']
+          if pkg_version != conf_version:
+              raise RuntimeError(f'package.json ({pkg_version}) and tauri.conf.json ({conf_version}) versions differ')
+          tag = f'v{pkg_version}'
+          if os.environ['GITHUB_EVENT_NAME'] == 'push' and os.environ['GITHUB_REF_NAME'] != tag:
+              raise RuntimeError('The release tag does not match the application version.')
           build = True
-          if os.environ['GITHUB_EVENT_NAME'] == 'push' or os.environ.get('REQUEST_PUBLISH') == 'true':
-              result = subprocess.run(['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/releases/tags/' + os.environ['GITHUB_REF_NAME']], capture_output=True, text=True)
+          if os.environ['REQUEST_PUBLISH'] == 'true':
+              result = subprocess.run(['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/releases/tags/' + tag], capture_output=True, text=True)
               if result.returncode == 0:
                   build = json.loads(result.stdout)['draft']
                   if not build:
                       print('Published release already exists; preserve its assets and prerelease status.')
               elif 'HTTP 404' not in result.stderr:
                   raise RuntimeError('Could not establish whether this release already exists: ' + result.stderr)
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write('build=' + str(build).lower() + '\n')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'build={str(build).lower()}\n')
+              output.write(f'version={pkg_version}\n')
+              output.write(f'tag={tag}\n')
+              output.write(f"publish={os.environ['REQUEST_PUBLISH']}\n")
+              output.write(f"update_preview_bridge={os.environ['REQUEST_BRIDGE']}\n")
           PY
-  installer:
+
+  windows:
     needs: release-intent
     if: needs.release-intent.outputs.build == 'true'
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
-      - name: Validate release version
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -ne "v$version") {
-            throw 'The release tag does not match the application version.'
-          }
       - name: Cache Rust dependencies and compiled targets
         uses: actions/cache@v6
         continue-on-error: true
@@ -63,8 +79,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: manager-installer-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
-          restore-keys: manager-installer-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
+          key: manager-installer-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: manager-installer-${{ runner.os }}-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -74,27 +90,20 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked -- --test-threads=1
       - run: node --experimental-strip-types --test tools/*.test.mjs
-      - name: Build and sign (publish only when requested)
+      - name: Build and sign the NSIS installer
         id: tauri
         uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ (github.event_name == 'push' || inputs.publish_release) && github.token || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ (github.event_name == 'push' || inputs.publish_release) && 'v__VERSION__' || '' }}
-          releaseName: CoA Server Manager v__VERSION__
-          releaseBody: See the assets to download the installer. Existing installations update themselves.
-          releaseDraft: false
-          prerelease: false
           args: --bundles nsis
-          includeUpdaterJson: true
-      - name: Preserve the exact signed installer and updater metadata
+      - name: Collect the signed Windows installer and metadata
         shell: pwsh
         env:
-          MANAGER_ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
+          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
         run: |
-          $paths = @($env:MANAGER_ARTIFACTS | ConvertFrom-Json)
+          $paths = @($env:ARTIFACTS | ConvertFrom-Json)
           $installers = @($paths | Where-Object { $_ -like '*-setup.exe' })
           if ($installers.Count -ne 1) { throw 'Expected exactly one Windows NSIS installer.' }
           $installer = [IO.Path]::GetFullPath($installers[0])
@@ -120,3 +129,148 @@ jobs:
           path: _prepared-manager/*
           if-no-files-found: error
           retention-days: 14
+
+  linux:
+    needs: release-intent
+    if: needs.release-intent.outputs.build == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build dependencies (WebKitGTK 4.1, tray, AppImage tooling) and smoke-test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb xdotool imagemagick
+      - name: Cache Rust dependencies and compiled targets
+        uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: manager-installer-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: manager-installer-${{ runner.os }}-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build and sign the AppImage
+        id: tauri
+        uses: tauri-apps/tauri-action@v0
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --bundles appimage
+      - name: Collect the AppImage and its signature
+        env:
+          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
+        run: |
+          mapfile -t images < <(jq -r '.[] | select(endswith(".AppImage"))' <<<"$ARTIFACTS")
+          [ "${#images[@]}" -eq 1 ] || { echo "::error::Expected exactly one AppImage, got ${#images[@]}"; exit 1; }
+          image="${images[0]}"
+          [ -f "$image.sig" ] || { echo "::error::The AppImage has no updater signature."; exit 1; }
+          name=$(basename "$image" | tr ' ' '.')
+          mkdir -p _out
+          cp "$image" "_out/$name"
+          cp "$image.sig" "_out/$name.sig"
+          chmod +x "_out/$name"
+          ls -la _out
+      - name: Smoke run under Xvfb (the app starts and its window appears)
+        run: |
+          image=$(ls _out/*.AppImage)
+          export NO_AT_BRIDGE=1
+          xvfb-run -a -s '-screen 0 1280x800x24' bash .github/scripts/smoke_appimage.sh "$PWD/$image" _smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-linux-smoke-${{ needs.release-intent.outputs.version }}
+          path: _smoke/*
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared-manager-linux
+          path: _out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  manifest:
+    needs: [release-intent, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared-manager-windows
+          path: _release
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared-manager-linux
+          path: _release
+      - name: Verify both signatures against the updater pubkey in tauri.conf.json
+        run: |
+          pip install --quiet cryptography
+          python3 .github/scripts/verify_updater_signature.py src-tauri/tauri.conf.json _release/*-setup.exe _release/*.AppImage | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Merge unified latest.json (Windows + Linux)
+        env:
+          VERSION: ${{ needs.release-intent.outputs.version }}
+          TAG: ${{ needs.release-intent.outputs.tag }}
+        run: |
+          python3 .github/scripts/merge_preview_manifest.py "$VERSION" "$GITHUB_REPOSITORY" "$TAG" \
+            _release/*-setup.exe _release/*.AppImage _release/latest.json "CoA Server Manager $TAG"
+          cat _release/latest.json
+          (cd _release && rm -f prepared-source.json SHA256SUMS && sha256sum *-setup.exe *-setup.exe.sig *.AppImage *.AppImage.sig latest.json > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared-manager-release
+          path: _release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [release-intent, manifest]
+    if: needs.release-intent.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared-manager-release
+          path: _release
+      - name: Publish immutable release (Windows + Linux + updater manifest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-intent.outputs.tag }}
+          VERSION: ${{ needs.release-intent.outputs.version }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing to modify published assets."
+            exit 1
+          fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "CoA Server Manager $TAG" \
+            --notes "CoA Server Manager $VERSION for Windows (installer) and Linux (AppImage). Existing installations update themselves." \
+            _release/*-setup.exe _release/*-setup.exe.sig _release/*.AppImage _release/*.AppImage.sig _release/latest.json _release/SHA256SUMS
+      - name: Bridge CSM Modules Preview updater manifest to stable release
+        if: needs.release-intent.outputs.update_preview_bridge == 'true'
+        env:
+          BUILD_TOKEN: ${{ secrets.COA_SERVER_BUILD_TOKEN }}
+          TAG: ${{ needs.release-intent.outputs.tag }}
+          MANIFEST_REPO: Corfirean/coa-server-build
+          MANIFEST_BRANCH: preview/modules-v2
+          MANIFEST_PATH: updates/csm-preview-app-latest.json
+        run: |
+          if [ -z "${BUILD_TOKEN:-}" ]; then
+            echo "COA_SERVER_BUILD_TOKEN is not set; skipping preview updater bridge update."
+            exit 0
+          fi
+          export GH_TOKEN="$BUILD_TOKEN"
+          sha=$(gh api "repos/$MANIFEST_REPO/contents/$MANIFEST_PATH?ref=$MANIFEST_BRANCH" --jq .sha 2>/dev/null || true)
+          args=(-X PUT "repos/$MANIFEST_REPO/contents/$MANIFEST_PATH"
+            -f message="CoA Server Manager $TAG (Windows + Linux, preview bridge)"
+            -f branch="$MANIFEST_BRANCH"
+            -f content="$(base64 -w0 _release/latest.json)")
+          [ -n "$sha" ] && args+=(-f sha="$sha")
+          gh api "${args[@]}" --jq .commit.html_url

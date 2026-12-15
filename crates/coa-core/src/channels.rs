@@ -54,6 +54,7 @@ pub fn release_tag(channel: &str, version: &str) -> String {
     match channel {
         "preview" => format!("preview-server-{version}"),
         "preview-linux" => format!("preview-linux-server-{version}"),
+        "stable-linux" => format!("linux-server-{version}"),
         _ => format!("server-{version}"),
     }
 }
@@ -68,11 +69,20 @@ pub fn preview_channel() -> &'static str {
     }
 }
 
+/// The stable channel of this Manager's platform (`stable` for Windows, `stable-linux` for Linux).
+pub fn stable_channel() -> &'static str {
+    if cfg!(windows) {
+        "stable"
+    } else {
+        "stable-linux"
+    }
+}
+
 /// Where a channel's pointer lives and which key signs it. The preview channel has its own branch and
 /// key, so publishing it can never move a stable or edge pointer.
 fn channel_home(channel: &str) -> Result<(&'static str, &'static str)> {
     match channel {
-        "stable" | "edge" => Ok(("channels", crate::signing::EMBEDDED_PUBLIC_KEY)),
+        "stable" | "stable-linux" | "edge" => Ok(("channels", crate::signing::EMBEDDED_PUBLIC_KEY)),
         "preview" | "preview-linux" => Ok(("preview-channels", crate::signing::PREVIEW_PUBLIC_KEY)),
         _ => Err(Error::InvalidManifest("Unknown release channel".into())),
     }
@@ -99,6 +109,15 @@ pub fn stable_source() -> Result<Source> {
         Ok(source) => Ok(source),
         Err(Error::PackageNotPublished(_)) => Ok(Source::Url(STABLE_FALLBACK_URL.into())),
         Err(error) => Err(error),
+    }
+}
+
+/// Platform-aware stable source (`stable` with fallback on Windows, signed `stable-linux` on Linux).
+pub fn platform_stable_source() -> Result<Source> {
+    if cfg!(windows) {
+        stable_source()
+    } else {
+        resolve("stable-linux")
     }
 }
 
@@ -238,5 +257,24 @@ mod tests {
         assert!(falls_back_to_stable("preview"));
         assert!(!falls_back_to_stable("preview-linux"));
         assert_eq!(preview_channel(), if cfg!(windows) { "preview" } else { "preview-linux" });
+    }
+
+    #[test]
+    fn linux_stable_uses_channels_branch_and_linux_tag() {
+        let p = Pointer {
+            schema: 1,
+            channel: "stable-linux".into(),
+            version: "0.261215.7".into(),
+            release_tag: "linux-server-0.261215.7".into(),
+            snapshot: "e".repeat(64),
+        };
+        let (bytes, key) = signed(&p);
+        assert_eq!(verify(&bytes, "stable-linux", &key).unwrap().version, "0.261215.7");
+        let windows_tag = Pointer { release_tag: "server-0.261215.7".into(), ..p };
+        let (bad_bytes, bad_key) = signed(&windows_tag);
+        assert!(verify(&bad_bytes, "stable-linux", &bad_key).is_err());
+        assert_eq!(channel_home("stable-linux").unwrap(), ("channels", crate::signing::EMBEDDED_PUBLIC_KEY));
+        assert!(verify_with(&bytes, "stable-linux", crate::signing::PREVIEW_PUBLIC_KEY).is_err());
+        assert_eq!(stable_channel(), if cfg!(windows) { "stable" } else { "stable-linux" });
     }
 }
