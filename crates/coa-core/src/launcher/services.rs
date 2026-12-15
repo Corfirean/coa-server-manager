@@ -194,16 +194,18 @@ pub(crate) fn parse_excluded_ranges(text: &str) -> Vec<(u16, u16)> {
 }
 
 /// Is the recorded process of `name` serving `port`? Its listener row is the evidence; when a system does not
-/// show the owner of a listener, the server side of a fresh loopback connection is (never for MySQL, whose
-/// listener has always been visible and which should not get stray connections).
+/// show the owner of a listener, the server side of a fresh loopback connection is. MySQL is asked the same way: its
+/// readiness is only checked while it starts, and it does not count failed connections from the loopback address.
 pub fn ready(root: &Path, name: &str, port: u16) -> bool {
+    ready_with(root, name, port, &sys::tcp_rows_v4())
+}
+
+/// [`ready`] against a given listener table.
+fn ready_with(root: &Path, name: &str, port: u16, table: &[sys::TcpRow]) -> bool {
     let Some(record) = state::running(root, name) else { return false };
-    let listening = sys::tcp_rows_v4().iter().any(|r| r.state == sys::LISTEN && r.local_port == port && r.pid == record.pid);
+    let listening = table.iter().any(|r| r.state == sys::LISTEN && r.local_port == port && r.pid == record.pid);
     if listening {
         return crate::process::is_alive(&record);
-    }
-    if name == "mysql" {
-        return false;
     }
     accepted_by(port, record.pid) && crate::process::is_alive(&record)
 }
@@ -754,6 +756,37 @@ mod tests {
         let free = other.local_addr().unwrap().port();
         drop(other);
         assert!(!ready(d.path(), "auth", free));
+    }
+
+    /// Some Windows systems accept connections on the port but do not list its listener (Manager #204, #213).
+    #[test]
+    #[cfg(windows)]
+    fn every_service_is_ready_when_windows_does_not_list_its_listener() {
+        let d = tempfile::tempdir().unwrap();
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        for name in ["mysql", "auth", "world"] {
+            state::record(d.path(), name, std::process::id()).unwrap();
+            assert!(ready_with(d.path(), name, port, &[]), "{name}");
+        }
+        let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let free = other.local_addr().unwrap().port();
+        drop(other);
+        assert!(!ready_with(d.path(), "mysql", free, &[]), "nothing answers");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_database_port_answered_by_another_process_is_not_ready() {
+        let d = tempfile::tempdir().unwrap();
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let mut other = Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        state::record(d.path(), "mysql", other.id()).unwrap();
+        let answer = ready_with(d.path(), "mysql", port, &[]);
+        let _ = other.kill();
+        let _ = other.wait();
+        assert!(!answer);
     }
 
     #[test]
