@@ -272,7 +272,7 @@ fn update_source(custom: Option<String>) -> Result<Source> {
     match pick {
         Some(p) if p.to_ascii_lowercase().starts_with("http") => Ok(Source::Url(p)),
         Some(p) => Ok(Source::Dir(PathBuf::from(p))),
-        None => coa_core::channels::preview_update_source(),
+        None => coa_core::channels::platform_stable_source(),
     }
 }
 
@@ -364,7 +364,7 @@ fn data_dir() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir);
     #[cfg(not(windows))]
     let base = unix_data_home(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"));
-    base.join("CSMModulesPreview")
+    base.join("CoAServerManager")
 }
 
 #[allow(dead_code)]
@@ -375,7 +375,7 @@ fn preview_data_dir() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir);
     #[cfg(not(windows))]
     let base = unix_data_home(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"));
-    base.join("CSMModulesPreview")
+    base.join("CoAServerManager")
 }
 
 #[allow(dead_code)]
@@ -1205,7 +1205,6 @@ async fn install_new(
         if copy_from.is_some() {
             return Err(Error::Invalid("A modular copy is made of a Windows server only.".into()).into());
         }
-        // A Linux server comes complete from the preview-linux channel: its core is already the plugin host.
         return docker_install::install(app, state, dest, package, game_data)
             .await
             .map(|summary| InstalledServer { summary, preview_core_error: None, modules_off: Vec::new(), copied: None });
@@ -1225,10 +1224,6 @@ async fn install_new(
         .map_err(|_| Error::Invalid("state poisoned".into()))? = Some(cancel.clone());
     let registry = Registry::at(data_dir().join("installs.json"));
     let dest_path = PathBuf::from(dest);
-    // A package the owner picked by hand is installed as it is; otherwise the new server goes straight on to the
-    // preview core. A new server starts with the bare core (modules are added later from the Modules page); a
-    // modular copy of a classic server gets the modules its old server had switched on.
-    let to_preview = package.as_deref().map_or(true, |p| p.trim().is_empty()) || copy_from.is_some();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let source = installation_source(package)?;
         let done = install::install_base(
@@ -1244,7 +1239,7 @@ async fn install_new(
             },
         )?;
         let root = PathBuf::from(&done.path);
-        let copied = match &copy_from {
+        let (copied, modules_off) = match &copy_from {
             Some(old) => {
                 let report = coa_core::modular_copy::copy_data(old, &root, &|what| {
                     let _ = app.emit(
@@ -1252,10 +1247,9 @@ async fn install_new(
                         serde_json::json!({ "step": "Copying the old server's data", "percent": 100, "detail": what }),
                     );
                 });
-                match report {
+                let copied = match report {
                     Ok(r) => Some(r),
                     Err(e) => {
-                        // Nothing of the old server was changed; take away the half-made copy (this call created it).
                         let _ = registry.unregister(&done.id);
                         let _ = coa_core::driver::run(&root, Verb::StopAll);
                         let _ = std::fs::remove_dir_all(&root);
@@ -1264,23 +1258,34 @@ async fn install_new(
                         }
                         return Err(Error::Invalid(format!("The old server's data could not be copied: {e}")));
                     }
+                };
+                match install_preview_core(&app, &root) {
+                    Ok(off) => (copied, off),
+                    Err(e) => return Ok((done, Some(e), Vec::new(), copied)),
                 }
             }
             None => {
-                if to_preview {
-                    coa_core::rebuild::decline_recommended(&root)?;
+                let mut off = Vec::new();
+                if coa_core::provenance::realm_host_fingerprint(&root).is_some() {
+                    if let Ok(rebuilt) = coa_core::rebuild::rebuild_for_current_core(&root, &|id, what| {
+                        let _ = app.emit(
+                            "install-progress",
+                            serde_json::json!({ "step": "Installing modules", "percent": 100, "detail": format!("{id}: {what}") }),
+                        );
+                    }) {
+                        off = rebuilt
+                            .iter()
+                            .filter_map(|m| match m {
+                                coa_core::rebuild::ModuleRebuild::Disabled { id, reason, .. } => Some(format!("{id}: {reason}")),
+                                _ => None,
+                            })
+                            .collect();
+                    }
                 }
-                None
+                (None, off)
             }
         };
-        let (preview_core_error, modules_off) = match to_preview {
-            false => (None, Vec::new()),
-            true => match install_preview_core(&app, &root) {
-                Ok(off) => (None, off),
-                Err(e) => (Some(e), Vec::new()),
-            },
-        };
-        Ok::<_, Error>((done, preview_core_error, modules_off, copied))
+        Ok::<_, Error>((done, None, modules_off, copied))
     })
     .await;
     if let Ok(mut c) = state.install_cancel.lock() {
@@ -3654,8 +3659,8 @@ async fn preview_export_diagnostics(
     }
 
     let report = serde_json::json!({
-        "app_title": "CSM Modules Preview",
-        "git_branch": "preview/modules",
+        "app_title": "CoA Server Manager",
+        "git_branch": "master",
         "timestamp_utc": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
         "toolchain_status": tc,
         "preview_data_dir": dir.display().to_string(),

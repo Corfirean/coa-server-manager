@@ -1,11 +1,11 @@
 [package]
-name = "csm-modules-preview"
+name = "coa-server-manager"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "csm_modules_preview_lib"
+name = "coa_server_manager_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

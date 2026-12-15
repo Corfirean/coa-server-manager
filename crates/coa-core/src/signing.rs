@@ -10,17 +10,12 @@ use crate::error::{Error, Result};
 pub const EMBEDDED_PUBLIC_KEY: &str = include_str!("../../../keys/manifest-signing.pub");
 
 /// The Modules Preview's own key: preview packages and the preview channel are signed with it, so a
-/// stable Manager (which knows only the key above) never accepts them. The preview Manager trusts both,
-/// because it starts from stable servers and stable packages.
+/// stable Manager trusts only `EMBEDDED_PUBLIC_KEY`.
 pub const PREVIEW_PUBLIC_KEY: &str = include_str!("../../../keys/preview-signing.pub");
 
-/// Checks `sig_b64` against `public_key_b64`; the embedded key stands for both keys this app trusts.
+/// Checks `sig_b64` strictly against `public_key_b64`.
 pub fn verify(manifest_bytes: &[u8], sig_b64: &str, public_key_b64: &str) -> Result<()> {
-    let first = verify_exact(manifest_bytes, sig_b64, public_key_b64);
-    if first.is_err() && public_key_b64.trim() == EMBEDDED_PUBLIC_KEY.trim() {
-        return verify_exact(manifest_bytes, sig_b64, PREVIEW_PUBLIC_KEY).map_err(|_| first.unwrap_err());
-    }
-    first
+    verify_exact(manifest_bytes, sig_b64, public_key_b64)
 }
 
 /// The public half (base64) of a base64 Ed25519 seed.

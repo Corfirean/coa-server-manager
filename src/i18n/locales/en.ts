@@ -147,7 +147,7 @@ const en = {
   "realm.recovery": "A realm switch was interrupted. Select a realm to recover the saved configuration.",
   "realm.unsupported": "Unavailable on Wildcard / Warcraft Reborn: class mechanics have not been validated.",
   "realm.experimental": "Experimental on Wildcard / Warcraft Reborn · gameplay compatibility is not yet verified.",
-  "app.name": "CSM Modules Preview",
+  "app.name": "CoA Server Manager",
 
   "nav.overview": "Overview",
   "nav.bots": "Bots",
@@ -321,7 +321,7 @@ const en = {
   "install.copy.from": "Copy from:",
   "install.copy.done": "Copied {accounts} accounts, {characters} characters and {settings} settings files.",
   "import.classic.title": "This server has the classic core",
-  "import.classic.text": "Its modules are compiled into the core. The Modules Preview does not change it: it installs a modular server next to it and copies the data into it. Run one of the two at a time, they use the same ports.",
+  "import.classic.text": "Its modules are compiled into the core. CoA Server Manager can update it in place or install a separate modular copy next to it.",
   "import.classic.copy": "Create a modular copy",
   "install.classicCoreTitle": "The server stays on the classic core",
   "install.classicCoreText": "The server is installed and works, but the modular core did not go on, so its modules are built into the core. You can try again from Updates.",

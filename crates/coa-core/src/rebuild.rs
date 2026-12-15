@@ -313,6 +313,10 @@ fn install_recommended(realm_root: &Path, progress: &dyn Fn(&str, &str)) -> Vec<
             handled.insert(m.id.clone(), format!("not wanted ({})", m.when.as_deref().unwrap_or("")));
             continue;
         }
+        if explicitly_disabled_in_config(realm_root, &m.id) {
+            handled.insert(m.id.clone(), "not wanted (disabled in config)".into());
+            continue;
+        }
         progress(&m.id, "Downloading and building the module for this core");
         let started = std::time::Instant::now();
         match install_one(realm_root, m) {
@@ -326,6 +330,32 @@ fn install_recommended(realm_root: &Path, progress: &dyn Fn(&str, &str)) -> Vec<
     }
     save_handled(realm_root, &handled);
     out
+}
+
+fn explicitly_disabled_in_config(realm_root: &Path, id: &str) -> bool {
+    let Some(entry) = crate::modules::catalog().into_iter().find(|e| e.id == id) else {
+        return false;
+    };
+    if entry.enable_key.is_empty() {
+        return false;
+    }
+    let conf_dir = plugins::modules_config_dir(realm_root);
+    let path = [Some(entry.conf.as_str()), entry.alt_conf.as_deref()]
+        .into_iter()
+        .flatten()
+        .map(|name| conf_dir.join(name))
+        .find(|p| p.is_file());
+    let Some(path) = path else {
+        return false;
+    };
+    let Ok(bytes) = fs::read(path) else {
+        return false;
+    };
+    let Ok(conf) = crate::config::parser::ConfFile::parse_bytes(&bytes) else {
+        return false;
+    };
+    conf.get(&entry.enable_key)
+        .is_some_and(|v| matches!(v.trim().trim_matches('"').to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
 }
 
 /// The commit this core recommends for an installed module when it differs from the one the module was built
@@ -853,5 +883,46 @@ mod tests {
         let updated = update_to_recommended(server, "content-scaling").unwrap();
         assert_eq!(updated, c2);
         assert_eq!(available_update(server, "content-scaling"), None);
+    }
+
+    #[test]
+    fn recommended_skips_explicitly_disabled_modules_but_installs_active_ones() {
+        let host_fp = "2".repeat(64);
+        let c1 = "1111111111111111111111111111111111111111";
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path();
+        fs::create_dir_all(server.join("Core/plugins")).unwrap();
+        fs::create_dir_all(server.join("Core/configs/modules")).unwrap();
+        fs::write(server.join("Core/worldserver.exe"), image("worldserver", &host_fp)).unwrap();
+        write_prebuilt_fixture(server, "content-scaling", &host_fp, c1, "Content Scaling");
+        write_prebuilt_fixture(server, "companions", &host_fp, c1, "CoA Companions");
+        fs::write(
+            server.join("Core/plugins/recommended.json"),
+            format!(
+                r#"{{"schema":1,"modules":[{{"id":"content-scaling","repo":"Corfirean/mod-coa-content-scaling","commit":"{c1}"}},{{"id":"companions","repo":"Corfirean/mod-coa-playerbots","commit":"{c1}","when":"unless:playerbots"}},{{"id":"playerbots","repo":"Zyth45/mod-playerbots","commit":"{c1}","when":"config:playerbots.conf:AiPlayerbot.Enabled=1"}}]}}"#
+            ),
+        ).unwrap();
+        fs::write(server.join("Core/configs/modules/mod-coa-content-scaling.conf"), "CoAContentScaling.Enable = 0\n").unwrap();
+
+        let out = rebuild_for_current_core(server, &|_, _| {}).unwrap();
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(matches!(&out[0], ModuleRebuild::Installed { id, .. } if id == "companions"));
+        assert!(load_handled(server)["content-scaling"].contains("disabled"));
+
+        // Fresh realm without active .conf files gets default-on recommended modules (content-scaling + companions)
+        let fresh_dir = tempfile::tempdir().unwrap();
+        let fresh = fresh_dir.path();
+        fs::create_dir_all(fresh.join("Core/plugins")).unwrap();
+        fs::write(fresh.join("Core/worldserver.exe"), image("worldserver", &host_fp)).unwrap();
+        write_prebuilt_fixture(fresh, "content-scaling", &host_fp, c1, "Content Scaling");
+        write_prebuilt_fixture(fresh, "companions", &host_fp, c1, "CoA Companions");
+        fs::write(
+            fresh.join("Core/plugins/recommended.json"),
+            format!(
+                r#"{{"schema":1,"modules":[{{"id":"content-scaling","repo":"Corfirean/mod-coa-content-scaling","commit":"{c1}"}},{{"id":"companions","repo":"Corfirean/mod-coa-playerbots","commit":"{c1}","when":"unless:playerbots"}},{{"id":"playerbots","repo":"Zyth45/mod-playerbots","commit":"{c1}","when":"config:playerbots.conf:AiPlayerbot.Enabled=1"}}]}}"#
+            ),
+        ).unwrap();
+        let fresh_out = rebuild_for_current_core(fresh, &|_, _| {}).unwrap();
+        assert_eq!(fresh_out.len(), 2, "{fresh_out:?}");
     }
 }

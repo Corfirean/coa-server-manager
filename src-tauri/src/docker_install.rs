@@ -81,10 +81,10 @@ fn custom_package(custom: Option<String>) -> Option<Source> {
 }
 
 /// Where a new Linux server comes from and the key its package must carry: a package the owner named
-/// (signed with the stable key), else the signed `preview-linux` channel (preview key). A Linux preview
+/// (signed with the stable key), else the signed `stable-linux` channel. A Linux release
 /// package is a complete server with the plugin-host core, so the server needs no first update.
 pub fn package_source(custom: Option<String>) -> Result<(Source, String)> {
-    package_source_with(custom, || coa_core::channels::resolve("preview-linux"))
+    package_source_with(custom, || coa_core::channels::resolve("stable-linux"))
 }
 
 fn package_source_with(
@@ -96,18 +96,17 @@ fn package_source_with(
         return Ok((source, key));
     }
     match channel() {
-        Ok(source) => Ok((source, trusted_key(coa_core::signing::PREVIEW_PUBLIC_KEY))),
+        Ok(source) => Ok((source, trusted_key(coa_core::signing::EMBEDDED_PUBLIC_KEY))),
         Err(Error::PackageNotPublished(_)) => Err(Error::Invalid(
-            "No Linux Modules Preview server has been published yet. Choose a server package (a folder or an address)."
+            "No Linux server release has been published yet. Choose a server package (a folder or an address)."
                 .into(),
         )),
         Err(error) => Err(error),
     }
 }
 
-/// A package the owner named may be a stable server (stable key) or a Linux Modules Preview server that is not on
-/// the channel yet (preview key): the key whose signature its manifest carries. When neither verifies, the stable
-/// key, so the install reports the bad signature.
+/// A package the owner named carries `EMBEDDED_PUBLIC_KEY`. When a preview package is explicitly supplied,
+/// `PREVIEW_PUBLIC_KEY` is still checked as fallback.
 fn named_package_key(source: &Source) -> String {
     let stable = trusted_key(coa_core::signing::EMBEDDED_PUBLIC_KEY);
     let preview = trusted_key(coa_core::signing::PREVIEW_PUBLIC_KEY);
@@ -179,11 +178,11 @@ pub async fn install(
                 let _ = app.emit("install-progress", step);
             },
         )?;
-        // As on Windows, a new Modules Preview server starts with the bare core; the owner adds modules
-        // from the Modules page.
         let root = PathBuf::from(&done.path);
         if coa_core::provenance::realm_host_fingerprint(&root).is_some() {
-            coa_core::rebuild::decline_recommended(&root)?;
+            if let Err(err) = coa_core::rebuild::rebuild_for_current_core(&root, &|_, _| {}) {
+                tracing::warn!(error = %err, "Could not install default plugins on fresh Linux install");
+            }
         }
         Ok::<_, Error>(done)
     })
@@ -208,15 +207,15 @@ mod tests {
     }
 
     #[test]
-    fn a_named_package_wins_else_the_linux_preview_channel_with_its_key() {
+    fn a_named_package_wins_else_the_linux_stable_channel_with_its_key() {
         std::env::remove_var("COA_PACKAGE_SOURCE");
         std::env::remove_var("COA_DEV_TRUSTED_KEY");
-        let unpublished = || Err(Error::PackageNotPublished("preview-linux.json".into()));
+        let unpublished = || Err(Error::PackageNotPublished("stable-linux.json".into()));
         assert!(package_source_with(None, unpublished).is_err());
         assert!(package_source_with(Some("   ".into()), unpublished).is_err());
         let (src, key) = package_source_with(None, || Ok(Source::Url("https://example.org/rel".into()))).unwrap();
         assert!(matches!(src, Source::Url(_)));
-        assert_eq!(key, coa_core::signing::PREVIEW_PUBLIC_KEY);
+        assert_eq!(key, coa_core::signing::EMBEDDED_PUBLIC_KEY);
         let (src, key) = package_source_with(Some("/tmp/pkg".into()), unpublished).unwrap();
         assert!(matches!(src, Source::Dir(_)));
         assert_eq!(key, coa_core::signing::EMBEDDED_PUBLIC_KEY);

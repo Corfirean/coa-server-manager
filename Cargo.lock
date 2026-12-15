@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "coa-core"
-version = "0.9.21"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "coa-launcher"
-version = "0.9.21"
+version = "1.0.0"
 dependencies = [
  "coa-core",
  "serde_json",
@@ -645,11 +645,32 @@ dependencies = [
 
 [[package]]
 name = "coa-release"
-version = "0.9.21"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "coa-core",
  "serde_json",
+]
+
+[[package]]
+name = "coa-server-manager"
+version = "1.0.0"
+dependencies = [
+ "coa-control-proto",
+ "coa-core",
+ "coa-registry-proto",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tauri-plugin-window-state",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -779,27 +800,6 @@ dependencies = [
  "generic-array",
  "rand_core 0.6.4",
  "typenum",
-]
-
-[[package]]
-name = "csm-modules-preview"
-version = "0.9.21"
-dependencies = [
- "coa-control-proto",
- "coa-core",
- "coa-registry-proto",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-process",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tauri-plugin-window-state",
- "tracing",
- "uuid",
 ]
 
 [[package]]
