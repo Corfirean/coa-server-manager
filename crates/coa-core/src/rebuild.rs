@@ -389,7 +389,7 @@ fn try_install_prebuilt(
     if !dir.is_dir() {
         return None;
     }
-    let dll_path = dir.join(format!("{id}.dll"));
+    let dll_path = dir.join(plugins::artifact_name(id));
     let json_path = dir.join("plugin.json");
     if !dll_path.is_file() || !json_path.is_file() {
         return None;

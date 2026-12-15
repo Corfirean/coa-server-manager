@@ -1113,11 +1113,6 @@ pub fn qualify_plugins(
             _ => unreachable!(),
         }
     }
-    if !cfg!(windows) {
-        return Err(Error::Invalid(
-            "Plugin SDK qualification requires Windows.".into(),
-        ));
-    }
     let host_fp = crate::provenance::realm_host_fingerprint(tree).ok_or_else(|| {
         Error::Invalid(format!(
             "The plugin host at '{}' has no ABI fingerprint.",
@@ -1125,10 +1120,12 @@ pub fn qualify_plugins(
         ))
     })?;
     let tc = crate::build_engine::detect_toolchain_for(Some(tree));
-    if !tc.ready || tc.msvc_cl_version != tc.required_cl_version {
+    if !tc.ready || (cfg!(windows) && tc.msvc_cl_version != tc.required_cl_version) {
         return Err(Error::Invalid(format!(
             "Plugin qualification toolchain mismatch: {} (installed: {:?}, required: {:?})",
-            tc.diagnostic_message, tc.msvc_cl_version, tc.required_cl_version
+            tc.diagnostic_message,
+            tc.compiler.as_deref().or(tc.msvc_cl_version.as_deref()),
+            tc.required_cl_version
         )));
     }
 
@@ -1165,16 +1162,35 @@ pub fn qualify_plugins(
             )));
         }
         let bytes = fs::read(dll_path)?;
-        let (_machine, is_dll, exports, _fp) = crate::provenance::parse_pe_exports(&bytes)?;
-        if !is_dll {
-            return Err(Error::Invalid(format!(
-                "Official plugin '{id}' output is not a Windows DLL."
-            )));
-        }
-        for sym in ["CoaPluginQuery"] {
-            if !exports.iter().any(|e| e.decorated_name == sym) {
+        if cfg!(windows) {
+            let (_machine, is_dll, exports, _fp) = crate::provenance::parse_pe_exports(&bytes)?;
+            if !is_dll {
                 return Err(Error::Invalid(format!(
-                    "Official plugin '{id}' is missing required export '{sym}'."
+                    "Official plugin '{id}' output is not a Windows DLL."
+                )));
+            }
+            for sym in ["CoaPluginQuery"] {
+                if !exports.iter().any(|e| e.decorated_name == sym) {
+                    return Err(Error::Invalid(format!(
+                        "Official plugin '{id}' is missing required export '{sym}'."
+                    )));
+                }
+            }
+        } else {
+            let dyn_info = crate::elf::dynamic(&bytes).ok_or_else(|| {
+                Error::Invalid(format!(
+                    "Official plugin '{id}' output is not a Linux ELF shared object."
+                ))
+            })?;
+            if !dyn_info.shared_object || !dyn_info.refusals.is_empty() {
+                return Err(Error::Invalid(format!(
+                    "Official plugin '{id}' ELF invalid (shared_object={}, refusals={:?}).",
+                    dyn_info.shared_object, dyn_info.refusals
+                )));
+            }
+            if !dyn_info.defined.iter().any(|s| s == "CoaPluginQuery") {
+                return Err(Error::Invalid(format!(
+                    "Official plugin '{id}' is missing required export 'CoaPluginQuery'."
                 )));
             }
         }
@@ -1194,7 +1210,7 @@ pub fn qualify_plugins(
             }
             fs::create_dir_all(&dest)?;
 
-            let dll_name = format!("{id}.dll");
+            let dll_name = crate::plugins::artifact_name(id);
             let pkg_dll = pkg_dir.join(&dll_name);
             let src_dll = if pkg_dll.is_file() { &pkg_dll } else { dll_path };
             fs::copy(src_dll, dest.join(&dll_name))?;
@@ -1243,7 +1259,7 @@ pub fn qualify_plugins(
         "schema": 1,
         "result": "passed",
         "hostFingerprint": host_fp,
-        "compiler": tc.msvc_cl_version,
+        "compiler": tc.compiler.clone().or(tc.msvc_cl_version.clone()),
         "plugins": plugins,
     }))
 }
