@@ -745,7 +745,7 @@ mod tests {
         fs::create_dir_all(&prebuilt).unwrap();
         let dll = image(id, host_fp);
         let sha = plugins::sha256_digest(&dll);
-        fs::write(prebuilt.join(format!("{id}.dll")), &dll).unwrap();
+        fs::write(prebuilt.join(plugins::artifact_name(id)), &dll).unwrap();
         fs::write(prebuilt.join("mod_test.conf.dist"), format!("{name}.Enabled = 1\n")).unwrap();
         let manifest = serde_json::json!({
             "id": id,
@@ -819,7 +819,7 @@ mod tests {
 
         // Corrupt digest
         write_prebuilt_fixture(server, "companions", &host_fp, commit, "CoA Companions");
-        fs::write(plugins::prebuilt_dir(server).join("companions/companions.dll"), image("companions", &host_fp)).unwrap();
+        fs::write(plugins::prebuilt_dir(server).join("companions").join(plugins::artifact_name("companions")), image("companions", &host_fp)).unwrap();
         // Overwrite manifest sha with bad value
         let bad_manifest = serde_json::json!({
             "id": "companions",
