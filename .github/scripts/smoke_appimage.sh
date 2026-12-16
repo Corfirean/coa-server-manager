@@ -4,7 +4,10 @@
 # Usage: smoke_appimage.sh <AppImage> <output dir>
 set -u
 app="$1"; out="$2"; mkdir -p "$out"
-title='CSM Modules Preview'
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+conf="$script_dir/../../src-tauri/tauri.conf.json"
+title="${APP_TITLE:-$(jq -r '.app.windows[0].title // .productName // empty' "$conf" 2>/dev/null)}"
+title="${title:-CoA Server Manager}"
 fail() { echo "::error::AppImage smoke: $1"; echo '--- app log ---'; tail -n 80 "$out/app.log" || true; exit 1; }
 
 "$app" >"$out/app.log" 2>&1 &
