@@ -8,6 +8,12 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 1.0.1 — 2026-12-16
+
+- Remove leftover Preview Edition labels in the Manager.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.1) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v1.0.0...v1.0.1)
+
 ## 1.0.0 — 2026-12-16
 
 - Modules are rebuilt automatically after a core update.

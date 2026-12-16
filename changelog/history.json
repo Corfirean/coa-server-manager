@@ -226,7 +226,8 @@
     "Corfirean/coa-server-manager:20261214-linux-named-preview-package.md",
     "Corfirean/coa-server-manager:20261214-linux-release-sql-modules.md",
     "Corfirean/coa-server-manager:20261215-custom-races-2-0-7-client.md",
-    "Corfirean/coa-server-manager:20261215-mysql-start-without-listed-listener.md"
+    "Corfirean/coa-server-manager:20261215-mysql-start-without-listed-listener.md",
+    "Corfirean/coa-server-manager:20261216-remove-preview-branding.md"
   ],
   "releases": [
     {
@@ -1108,6 +1109,17 @@
       ],
       "commit": "7fe868dc4e08189253183146b18ff876f2923ab4",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v0.9.20...v1.0.0"
+    },
+    {
+      "tag": "v1.0.1",
+      "version": "1.0.1",
+      "date": "2026-12-16",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.1",
+      "notes": [
+        "Remove leftover Preview Edition labels in the Manager"
+      ],
+      "commit": "b735c37af2e2e9c52280e321b243c64c174f3b26",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.0...v1.0.1"
     }
   ]
 }
