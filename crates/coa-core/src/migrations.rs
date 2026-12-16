@@ -402,23 +402,47 @@ fn preserve_auth_history(store: &dyn Store, rows: &[LedgerRow], list: &[Migratio
     store.put_batch(&applied)
 }
 
-/// Migrations that were published with different bytes but have the same effect, so a server that applied either
-/// version accepts the other. The Wildcard table repair went out as `c1d8вЂ¦` (0.261005.0, 0.261006.1) and as `9e4aвЂ¦`
-/// (0.261005.22, 0.261007.24); the packages carry no list of compatible versions, so the Manager knows this pair.
-const SAME_EFFECT: &[(&str, &[&str])] = &[(
-    "manager_repair__20261005_missing_wildcard_tables",
-    &[
-        "c1d8dbf2271234283a48a39e4b4aea1106b83b70581f1e3c4aa9fff438e8e4d2",
-        "9e4a36245c3f83255415c122c01f08ceb3e3b83898d3d427ac4e2fbcf61e9638",
-    ],
-)];
+/// Migrations that were published with different bytes but leave the same data, so a server that applied either
+/// version accepts the other. `coa-release` also writes the other versions into the packages it builds
+/// (`compatible_sha256`), so a Manager released before a pair was added here accepts them too.
+const SAME_EFFECT: &[(&str, &[&str])] = &[
+    // The Wildcard table repair went out as `c1d8...` (0.261005.0, 0.261006.1) and as `9e4a...` (0.261005.22,
+    // 0.261007.24).
+    (
+        "manager_repair__20261005_missing_wildcard_tables",
+        &[
+            "c1d8dbf2271234283a48a39e4b4aea1106b83b70581f1e3c4aa9fff438e8e4d2",
+            "9e4a36245c3f83255415c122c01f08ceb3e3b83898d3d427ac4e2fbcf61e9638",
+        ],
+    ),
+    // Upstream edited this one after its release: Linux 0.261216.11 has `41c1...`, every other package `ac99...`.
+    // `zzzz_rev_20261209_10_rexxar_spells` writes the same rows later, so both end with the same data.
+    (
+        "rev_20261108_741_mokrash_circlet_proc",
+        &[
+            "ac99bb32cf958f63adc9b3ce7ca8c33b9e50d527f71c0f4fc99dd01db0f8cf75",
+            "41c1ee38ce7e64b1ca3cc381db4fab6c6af803dd8556fce70ca91a39af6f71af",
+        ],
+    ),
+];
+
+/// The other published versions of migration `id` that have the same effect as version `sha`.
+pub(crate) fn compatible_versions(id: &str, sha: &str) -> Vec<String> {
+    SAME_EFFECT
+        .iter()
+        .filter(|(known, hashes)| {
+            known.eq_ignore_ascii_case(id) && hashes.iter().any(|h| h.eq_ignore_ascii_case(sha))
+        })
+        .flat_map(|(_, hashes)| hashes.iter())
+        .filter(|h| !h.eq_ignore_ascii_case(sha))
+        .map(|h| h.to_string())
+        .collect()
+}
 
 fn same_effect(id: &str, a: &str, b: &str) -> bool {
-    SAME_EFFECT.iter().any(|(known, hashes)| {
-        known.eq_ignore_ascii_case(id)
-            && hashes.iter().any(|h| h.eq_ignore_ascii_case(a))
-            && hashes.iter().any(|h| h.eq_ignore_ascii_case(b))
-    })
+    compatible_versions(id, a)
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(b))
 }
 
 fn hash_changed(row: &LedgerRow, m: &Migration) -> bool {
@@ -641,6 +665,20 @@ pub fn apply_pending(
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn the_two_published_versions_of_the_circlet_proc_migration_are_interchangeable() {
+        let released = "ac99bb32cf958f63adc9b3ce7ca8c33b9e50d527f71c0f4fc99dd01db0f8cf75";
+        let edited = "41c1ee38ce7e64b1ca3cc381db4fab6c6af803dd8556fce70ca91a39af6f71af";
+        let id = "rev_20261108_741_mokrash_circlet_proc";
+        assert_eq!(compatible_versions(id, released), [edited]);
+        assert_eq!(compatible_versions(id, edited), [released]);
+        assert!(
+            compatible_versions(id, &"a".repeat(64)).is_empty(),
+            "an unknown version is still a change"
+        );
+        assert!(compatible_versions("another_migration", released).is_empty());
+    }
 
     #[test]
     fn the_two_published_versions_of_the_wildcard_table_repair_are_interchangeable() {

@@ -326,6 +326,29 @@ pub fn revision(commit: &str) -> Revision {
 mod tests {
     use super::*;
 
+    /// Linux 0.261216.11 applied an edited copy of a released migration. Managers already installed there only
+    /// know the pair if the next package names it.
+    #[test]
+    fn a_package_names_the_other_published_version_of_a_migration() {
+        let file = |id: &str, sha256: &str| SqlFile {
+            db: "world".into(),
+            id: id.into(),
+            origin: String::new(),
+            sha256: sha256.into(),
+            abs: Default::default(),
+        };
+        let released = "ac99bb32cf958f63adc9b3ce7ca8c33b9e50d527f71c0f4fc99dd01db0f8cf75";
+        let list = to_migrations(&[
+            file("rev_20261108_741_mokrash_circlet_proc", released),
+            file("ordinary", &"b".repeat(64)),
+        ]);
+        assert_eq!(
+            list[0].compatible_sha256,
+            ["41c1ee38ce7e64b1ca3cc381db4fab6c6af803dd8556fce70ca91a39af6f71af"]
+        );
+        assert!(list[1].compatible_sha256.is_empty());
+    }
+
     #[test]
     fn migrations_added_by_a_merge_precede_later_dependent_updates() {
         let directory = tempfile::tempdir().unwrap();
