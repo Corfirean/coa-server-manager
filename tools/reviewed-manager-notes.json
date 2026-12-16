@@ -1,6 +1,6 @@
 {
-  "version": "0.9.20",
+  "version": "1.0.1",
   "notes": [
-    "The game client link points to the new community site address, coa-core.org"
+    "Remove leftover Preview Edition labels in the Manager"
   ]
 }
