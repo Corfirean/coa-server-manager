@@ -8,6 +8,30 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 1.0.0 — 2026-12-16
+
+- Modules are rebuilt automatically after a core update.
+- The Modules Preview follows its own signed update channel.
+- Moving to a core with modules installs the modules you used.
+- Dungeon Clear is shown and switched as part of SQUID's Playerbots.
+- Modules Preview installs a bare modular core and copies classic servers.
+- Bot strength settings for CoA Companions.
+- The Manager starts and stops servers without Python.
+- Server Migration shows the real server and makes a real modular copy.
+- Installing a new server works again in the Modules Preview.
+- Deploying companions shows why the server refused, instead of a bar stuck at 0.
+- Update an installed module to the build your server recommends, when you choose.
+- Docker servers on Linux can be updated.
+- On Linux the Modules Preview builds modules in a pinned Docker builder image.
+- On Linux the Modules page shows the Docker build image instead of MSVC.
+- Linux servers install from their own signed preview-linux channel.
+- Linux installs a named Modules Preview package.
+- Linux release builds no longer stop on two file-system differences.
+- Custom Races installs the 2.0.7 client.
+- The server starts when Windows hides the database's port.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.0) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v0.9.20...v1.0.0)
+
 ## 0.9.20 — 2026-12-08
 
 - The game client link points to the new community site address, coa-core.org.
