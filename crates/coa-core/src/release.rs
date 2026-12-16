@@ -190,7 +190,7 @@ fn to_migrations(files: &[SqlFile]) -> Vec<Migration> {
     files
         .iter()
         .map(|f| Migration {
-            compatible_sha256: vec![],
+            compatible_sha256: crate::migrations::compatible_versions(&f.id, &f.sha256),
             id: f.id.clone(),
             db: f.db.clone(),
             sha256: f.sha256.clone(),
