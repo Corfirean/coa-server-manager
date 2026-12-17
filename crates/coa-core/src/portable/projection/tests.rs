@@ -200,7 +200,7 @@ fn a_session_on_a_projected_copy_never_down_levels_or_loses_what_was_held() {
         "the record keeps what the realm could not hold and gains the new entry"
     );
     assert_eq!(slot.entries[&200], 2);
-    assert_eq!(slot.buttons.get(&1), Some(&500_006));
+    assert_eq!(slot.buttons.get(&1).map(|b| b.action), Some(500_006));
     let build = settings::Record::parse(
         settings::SettingKind::Build,
         &c1.settings["core.ascension_build.61"],
@@ -245,6 +245,42 @@ fn a_talent_the_player_removed_on_the_realm_is_removed_but_a_held_one_is_not() {
         vec![200, 300],
         "entry 100 was dropped by the player, 200 and 300 were never the realm's to drop"
     );
+}
+
+#[test]
+fn a_button_moved_to_a_new_rank_on_the_realm_is_taken_and_a_held_one_with_a_previous_rank_stays() {
+    const SLOT: &str = "core.ascension_slot.0";
+    const BAR: &str = "core.ascension_bar.61";
+    let moved = 500_003 << 8; // button 0, previous rank 500003
+    let held = 1 | 500_005 << 8; // button 1, previous rank 500005
+    let mut c0 = canonical();
+    for source in [SLOT, BAR] {
+        let record = c0.settings.get_mut(source).unwrap();
+        let at = record.iter().position(|v| *v == 500_006).unwrap();
+        assert_eq!(record[at - 1], 1);
+        record[at - 1] = held;
+    }
+    let hold = hold_for(&c0);
+    let b0 = realm_b0(&apply(&c0, &hold));
+    for source in [SLOT, BAR] {
+        assert!(
+            !b0.settings[source].contains(&500_006),
+            "{source}: the held button does not reach the realm"
+        );
+    }
+    let mut b1 = b0.clone();
+    for source in [SLOT, BAR] {
+        let record = b1.settings.get_mut(source).unwrap();
+        let at = record.iter().rposition(|v| *v == 500_003).unwrap();
+        record[at - 1] = moved;
+        record[at] = 500_004;
+    }
+    let c1 = session(&c0, &b0, &b1.normalized(), &[]);
+    for source in [SLOT, BAR] {
+        let pairs: Vec<&[u32]> = c1.settings[source].windows(2).collect();
+        assert!(pairs.contains(&[moved, 500_004].as_slice()), "{source}");
+        assert!(pairs.contains(&[held, 500_006].as_slice()), "{source}");
+    }
 }
 
 #[test]
