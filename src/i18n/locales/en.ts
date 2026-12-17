@@ -551,6 +551,7 @@ const en = {
   "upd.conflict": "This file was modified outside CoA Server Manager.",
   "upd.keep": "Keep my file",
   "upd.replace": "Replace with update",
+  "upd.programFile": "Server programs must match the updated database. If you keep the old one, the server will most likely not start and the update will be undone.",
   "upd.now": "Update now",
   "upd.stopNote": "The server is stopped during the update and started again to check that it works.",
 

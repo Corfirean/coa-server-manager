@@ -429,6 +429,7 @@ const es: Partial<Record<keyof typeof en, string>> = {
   "upd.conflict": "Este archivo se modificó fuera de CoA Server Manager.",
   "upd.keep": "Conservar mi archivo",
   "upd.replace": "Reemplazar con la actualización",
+  "upd.programFile": "Los programas del servidor deben corresponder a la base de datos actualizada. Si conservas el antiguo, lo más probable es que el servidor no arranque y se deshaga la actualización.",
   "upd.now": "Actualizar ahora",
   "upd.stopNote": "El servidor se detiene durante la actualización y se inicia de nuevo para comprobar que funciona.",
 

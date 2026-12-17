@@ -429,6 +429,7 @@ const de: Partial<Record<keyof typeof en, string>> = {
   "upd.conflict": "Diese Datei wurde außerhalb des CoA Server Managers geändert.",
   "upd.keep": "Meine Datei behalten",
   "upd.replace": "Durch Update ersetzen",
+  "upd.programFile": "Serverprogramme müssen zur aktualisierten Datenbank passen. Wenn du die alte Datei behältst, startet der Server sehr wahrscheinlich nicht und das Update wird rückgängig gemacht.",
   "upd.now": "Jetzt aktualisieren",
   "upd.stopNote": "Der Server wird während des Updates gestoppt und danach zur Prüfung erneut gestartet.",
 

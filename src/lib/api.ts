@@ -572,6 +572,8 @@ export interface UpdatePlanItem {
   path: string;
   action: "create" | "replace" | "merge-config" | "skip" | "conflict";
   reason: string | null;
+  /** For a conflict: the choice to offer first. Absent means keep the owner's file. */
+  suggested?: "keep" | "replace";
 }
 
 export interface UpdatePreview {

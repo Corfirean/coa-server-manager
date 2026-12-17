@@ -35,7 +35,7 @@ export function ServerUpdateCard({ serverId, onHistory, onAttention }: { serverI
   const [localDone, setDone] = useState<string | null>(null);
   const done = upd.result && "committed" in upd.result ? t("upd.updatedTo", { v: upd.result.committed }) : localDone;
   const [picked, setChoices] = useState<Record<string, "keep" | "replace">>({});
-  const choices: Record<string, "keep" | "replace"> = Object.fromEntries((preview?.conflicts ?? []).map(c => [c, picked[c] ?? "keep"]));
+  const choices: Record<string, "keep" | "replace"> = Object.fromEntries((preview?.conflicts ?? []).map(c => [c, picked[c] ?? preview?.items.find(i => i.path === c)?.suggested ?? "keep"]));
   const [advanced, setAdvanced] = useState(false);
   const [source, setSource] = useState("");
   const [startAfter, setStartAfter] = useStartAfterUpdate("server", serverId);
@@ -226,6 +226,7 @@ export function ServerUpdateCard({ serverId, onHistory, onAttention }: { serverI
                           {c === "keep" ? t("upd.keep") : t("upd.replace")}
                         </label>
                       ))}
+                      {i.suggested === "replace" && <span className={choices[i.path] === "keep" ? "basis-full text-warn" : "basis-full"}>{t("upd.programFile")}</span>}
                     </fieldset>
                   )}
                 </li>

@@ -332,11 +332,25 @@ fn sha_if_exists(p: &Path) -> Option<String> {
     p.is_file().then(|| fsx::sha256_file(p).ok()).flatten()
 }
 
+/// A server program or library. It only works with the database its own release migrated to, so an older build left in
+/// place during an update usually stops the server from starting.
+fn is_program_file(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("Core/") else {
+        return false;
+    };
+    let rest = rest.to_ascii_lowercase();
+    matches!(rest.as_str(), "worldserver" | "authserver")
+        || [".exe", ".dll", ".so"].iter().any(|ext| rest.ends_with(ext))
+}
+
 #[derive(Debug, Serialize)]
 pub struct PlanItem {
     pub path: String,
     pub action: Action,
     pub reason: Option<String>,
+    /// For a conflict: the choice offered first. `None` leaves the owner's file in place unless they decide otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<Resolution>,
 }
 
 /// What an update would do to this installation. Read-only.
@@ -366,11 +380,13 @@ pub fn plan(
                 path: f.path.clone(),
                 action: Action::Skip,
                 reason: Some("same version; Repair restores changed files".into()),
+                suggested: None,
             });
             continue;
         }
         let cur = sha_if_exists(&target);
         let recorded = meta.original_hashes.get(&f.path);
+        let mut suggested = None;
         let (action, reason) = match (f.policy, &cur) {
             (ReplacePolicy::NeverTouch, _) => (Action::Skip, Some("managed by you".to_string())),
             (_, None) => (Action::Create, None),
@@ -461,10 +477,13 @@ pub fn plan(
                             Action::Skip,
                             Some("you chose to keep your modified file".into()),
                         ),
-                        None => (
-                            Action::Conflict,
-                            Some("modified outside CoA Server Manager".into()),
-                        ),
+                        None => {
+                            suggested = is_program_file(&f.path).then_some(Resolution::Replace);
+                            (
+                                Action::Conflict,
+                                Some("modified outside CoA Server Manager".into()),
+                            )
+                        }
                     }
                 }
             }
@@ -473,6 +492,7 @@ pub fn plan(
             path: f.path.clone(),
             action,
             reason,
+            suggested,
         });
     }
     Ok(out)
@@ -2911,6 +2931,33 @@ mod tests {
         write(&w.root, dist, b"X.Enable = 0\n# my edit\n");
         let e = run(&w, &Fake::ok(), BTreeMap::new(), None).unwrap_err();
         assert!(e.to_string().contains("need your decision"));
+    }
+
+    #[test]
+    fn a_modified_program_file_suggests_the_packaged_one() {
+        let conf = "Core/configs/modules/example.conf.dist";
+        let w = world(&[(conf, b"X = 2\n")], false);
+        write(&w.root, "Core/worldserver.exe", b"my-custom-build");
+        write(&w.root, conf, b"X = 1\n# mine\n");
+        let (_, mut meta) = MetaDir::open(&w.meta).unwrap();
+        let manifest = Manifest::parse(&fs::read(w.pkg.join("manifest.json")).unwrap()).unwrap();
+        let suggested = |meta: &InstallMeta, path: &str| {
+            let items = plan(&w.root, meta, &manifest, &BTreeMap::new(), None).unwrap();
+            let item = items.iter().find(|i| i.path == path).unwrap();
+            assert_eq!(item.action, Action::Conflict, "{path} is still the owner's decision");
+            item.suggested
+        };
+        // An old program with a migrated database does not start, so keeping it only leads to a rollback.
+        assert_eq!(
+            suggested(&meta, "Core/worldserver.exe"),
+            Some(Resolution::Replace)
+        );
+        assert_eq!(suggested(&meta, conf), None, "an edited template stays a free choice");
+
+        // A SquidBots repack checks the hash of its own world server: nothing is suggested there.
+        write(&w.root, "CoA-Bots/release.json", b"{}");
+        meta.kind = InstallKind::Imported;
+        assert_eq!(suggested(&meta, "Core/worldserver.exe"), None);
     }
 
     #[test]
