@@ -340,7 +340,11 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
             let (component_type, installed, can_remove) = if is_dynamic {
                 (ComponentType::DynamicDll, true, true)
             } else if e.id == "custom-races" {
-                let has_patch = root.join("Data/patch-Z.mpq").is_file()
+                // The server ships the races configuration; the client patch is installed from this module's card,
+                // so the card must be listed before the patch exists.
+                let has_patch = conf.is_file()
+                    || dist.is_file()
+                    || root.join("Data/patch-Z.mpq").is_file()
                     || root.join("Data/patch-4.mpq").is_file()
                     || root.join("Data/ruRU/patch-ruRU-4.mpq").is_file()
                     || root.join("Data/enGB/patch-enGB-4.mpq").is_file()
@@ -1536,6 +1540,18 @@ mod tests {
                 .installed,
             "no configuration of that module on this server"
         );
+    }
+
+    #[test]
+    fn custom_races_are_installed_when_the_server_ships_their_configuration_before_any_client_patch() {
+        let d = tempfile::tempdir().unwrap();
+        let (root, _) = server(d.path());
+        let races = |root: &Path| list_in(&catalog(), root).into_iter().find(|m| m.id == "custom-races").unwrap();
+        assert!(!races(&root).installed, "this server has no races configuration");
+        fs::write(dir(&root).join("coa_custom_races.conf.dist"), "CoACustomRaces.Enable = 0\n").unwrap();
+        let listed = races(&root);
+        assert!(listed.installed, "the card with the client patch button must be shown");
+        assert!(!listed.enabled, "the .dist says 0");
     }
 
     #[test]

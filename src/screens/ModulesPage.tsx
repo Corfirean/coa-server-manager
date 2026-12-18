@@ -858,7 +858,8 @@ export function ModulesPage({
     setError(null);
     try {
       await api.customRacesInstall(serverId);
-      await loadRacesStatus();
+      await load();
+      setNotification(locale === "ru" ? "Патч кастомных рас установлен в клиент." : "The custom races patch is installed in the client.");
       onChanged?.();
     } catch (e) {
       setError(asUiError(e));
@@ -2195,16 +2196,18 @@ export function ModulesPage({
                         {locale === "ru" ? "Включить" : "Enable"}
                       </Button>
                     ) : item.id === "custom-races" ? (
+                      // Not listed as installed: the card with the patch controls is missing, so install from here.
                       <Button
                         size="sm"
                         variant="primary"
-                        onClick={() => {
-                          setActiveTab("installed");
-                          setOpenSettings("custom-races");
-                        }}
+                        onClick={() => void installClientPatch()}
+                        disabled={racesInstalling}
+                        title={racesInstalling && racesProgress ? racesProgress.step : undefined}
                         className="h-7 px-3 text-xs"
                       >
-                        {locale === "ru" ? "Установить патч" : "Install patch"}
+                        {racesInstalling
+                          ? `${locale === "ru" ? "Установка" : "Installing"}${racesProgress ? ` ${Math.round(racesProgress.percent * 100)}%` : "…"}`
+                          : locale === "ru" ? "Установить патч" : "Install patch"}
                       </Button>
                     ) : (
                       <Button size="sm" variant="primary" onClick={() => void handleBuildAndInstall(item.repo)} disabled={building} className="h-7 px-3 text-xs">
