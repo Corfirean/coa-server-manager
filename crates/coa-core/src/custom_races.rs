@@ -426,6 +426,8 @@ pub enum ClientPatchState {
 pub struct ClientPatchStatus {
     pub state: ClientPatchState,
     pub version: Option<String>,
+    /// The patch version this Manager installs; an older recorded `version` means an update is due.
+    pub latest_version: String,
     pub installed_mpqs: usize,
     pub total_mpqs: usize,
     pub has_root_files: bool,
@@ -671,6 +673,7 @@ pub fn client_patch_status(client_path: &Path) -> ClientPatchStatus {
     ClientPatchStatus {
         state,
         version,
+        latest_version: CLIENT_VERSION.to_string(),
         installed_mpqs,
         total_mpqs: RACE_MPQS.len(),
         has_root_files,

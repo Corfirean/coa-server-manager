@@ -90,7 +90,14 @@
       "Remove leftover Preview Edition labels in the Manager": "Убраны оставшиеся надписи Preview Edition в интерфейсе менеджера",
       "The Custom Races client patch can be installed from the Modules page again": "Патч клиента для дополнительных рас снова устанавливается со страницы «Модули»",
       "Updates suggest replacing a modified worldserver.exe with the packaged one": "Обновление предлагает заменить изменённый worldserver.exe файлом из пакета",
-      "Portable characters keep their action bars with the newest server": "Переносимые персонажи сохраняют панели действий на новейшем сервере"
+      "Portable characters keep their action bars with the newest server": "Переносимые персонажи сохраняют панели действий на новейшем сервере",
+      "The next Linux server update no longer stops with \"has a different checksum": "Следующее обновление Linux-сервера больше не останавливается с ошибкой «has a different checksum»",
+      "Updates now suggest replacing a modified worldserver.exe": "Обновление предлагает заменить изменённый worldserver.exe",
+      "The Custom Races client patch can be installed again": "Патч клиента для дополнительных рас снова устанавливается",
+      "Plugin modules show their Remove button again": "У модулей-плагинов снова есть кнопка «Удалить»",
+      "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions снова включаются на реалмах Wildcard и Reborn",
+      "Modules a realm cannot run say so instead of Always on": "Модули, недоступные на реалме, больше не помечены «Всегда включён»",
+      "Custom Races patch buttons are back on the module card": "Кнопки патча Custom Races вернулись на карточку модуля"
     },
     "de": {
       "The game client link points to the new community site address, coa-core.org": "Der Link zum Spielclient führt jetzt zur neuen Adresse der Community-Website, coa-core.org",
@@ -182,7 +189,14 @@
       "Remove leftover Preview Edition labels in the Manager": "Übrig gebliebene Preview-Edition-Beschriftungen im Manager entfernt",
       "The Custom Races client patch can be installed from the Modules page again": "Der Client-Patch für Custom Races lässt sich wieder auf der Seite „Module“ installieren",
       "Updates suggest replacing a modified worldserver.exe with the packaged one": "Updates schlagen vor, eine veränderte worldserver.exe durch die mitgelieferte zu ersetzen",
-      "Portable characters keep their action bars with the newest server": "Portable Charaktere behalten ihre Aktionsleisten auf dem neuesten Server"
+      "Portable characters keep their action bars with the newest server": "Portable Charaktere behalten ihre Aktionsleisten auf dem neuesten Server",
+      "The next Linux server update no longer stops with \"has a different checksum": "Das nächste Linux-Serverupdate bricht nicht mehr mit „has a different checksum“ ab",
+      "Updates now suggest replacing a modified worldserver.exe": "Updates schlagen jetzt vor, eine veränderte worldserver.exe zu ersetzen",
+      "The Custom Races client patch can be installed again": "Der Client-Patch für Custom Races lässt sich wieder installieren",
+      "Plugin modules show their Remove button again": "Plugin-Module zeigen wieder ihre Schaltfläche Entfernen",
+      "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions lassen sich auf Wildcard- und Reborn-Realms wieder einschalten",
+      "Modules a realm cannot run say so instead of Always on": "Module, die ein Realm nicht ausführen kann, zeigen nicht mehr Immer an",
+      "Custom Races patch buttons are back on the module card": "Die Patch-Schaltflächen für Custom Races sind zurück auf der Modulkarte"
     },
     "fr": {
       "The game client link points to the new community site address, coa-core.org": "Le lien vers le client du jeu mène à la nouvelle adresse du site de la communauté, coa-core.org",
@@ -274,7 +288,14 @@
       "Remove leftover Preview Edition labels in the Manager": "Suppression des libellés Preview Edition restants dans le Manager",
       "The Custom Races client patch can be installed from the Modules page again": "Le patch client Custom Races s’installe de nouveau depuis la page Modules",
       "Updates suggest replacing a modified worldserver.exe with the packaged one": "Les mises à jour proposent de remplacer un worldserver.exe modifié par celui du paquet",
-      "Portable characters keep their action bars with the newest server": "Les personnages portables conservent leurs barres d’action avec le serveur le plus récent"
+      "Portable characters keep their action bars with the newest server": "Les personnages portables conservent leurs barres d’action avec le serveur le plus récent",
+      "The next Linux server update no longer stops with \"has a different checksum": "La prochaine mise à jour du serveur Linux ne s’arrête plus sur « has a different checksum »",
+      "Updates now suggest replacing a modified worldserver.exe": "Les mises à jour proposent désormais de remplacer un worldserver.exe modifié",
+      "The Custom Races client patch can be installed again": "Le patch client Custom Races s’installe de nouveau",
+      "Plugin modules show their Remove button again": "Les modules plugins affichent de nouveau leur bouton Supprimer",
+      "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions peut de nouveau être activé sur les royaumes Wildcard et Reborn",
+      "Modules a realm cannot run say so instead of Always on": "Les modules qu’un royaume ne peut pas exécuter ne sont plus marqués Toujours actif",
+      "Custom Races patch buttons are back on the module card": "Les boutons du patch Custom Races sont de retour sur la carte du module"
     },
     "es": {
       "The game client link points to the new community site address, coa-core.org": "El enlace al cliente del juego apunta a la nueva dirección del sitio de la comunidad, coa-core.org",
@@ -366,7 +387,14 @@
       "Remove leftover Preview Edition labels in the Manager": "Eliminadas las etiquetas restantes de Preview Edition en el Manager",
       "The Custom Races client patch can be installed from the Modules page again": "El parche de cliente de Custom Races vuelve a instalarse desde la página Módulos",
       "Updates suggest replacing a modified worldserver.exe with the packaged one": "Las actualizaciones proponen sustituir un worldserver.exe modificado por el del paquete",
-      "Portable characters keep their action bars with the newest server": "Los personajes portátiles conservan sus barras de acción con el servidor más reciente"
+      "Portable characters keep their action bars with the newest server": "Los personajes portátiles conservan sus barras de acción con el servidor más reciente",
+      "The next Linux server update no longer stops with \"has a different checksum": "La próxima actualización del servidor Linux ya no se detiene con «has a different checksum»",
+      "Updates now suggest replacing a modified worldserver.exe": "Las actualizaciones ahora proponen sustituir un worldserver.exe modificado",
+      "The Custom Races client patch can be installed again": "El parche de cliente de Custom Races vuelve a instalarse",
+      "Plugin modules show their Remove button again": "Los módulos plugin vuelven a mostrar su botón Eliminar",
+      "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions vuelve a activarse en los reinos Wildcard y Reborn",
+      "Modules a realm cannot run say so instead of Always on": "Los módulos que un reino no puede ejecutar ya no aparecen como Siempre activo",
+      "Custom Races patch buttons are back on the module card": "Los botones del parche de Custom Races vuelven a la tarjeta del módulo"
     },
     "zh": {
       "The game client link points to the new community site address, coa-core.org": "游戏客户端链接现指向社区网站的新地址 coa-core.org",
@@ -458,7 +486,14 @@
       "Remove leftover Preview Edition labels in the Manager": "移除管理器中残留的 Preview Edition 标识",
       "The Custom Races client patch can be installed from the Modules page again": "可以再次从“模块”页面安装自定义种族客户端补丁",
       "Updates suggest replacing a modified worldserver.exe with the packaged one": "更新会建议用安装包中的文件替换被修改的 worldserver.exe",
-      "Portable characters keep their action bars with the newest server": "便携角色在最新服务器上保留其动作条"
+      "Portable characters keep their action bars with the newest server": "便携角色在最新服务器上保留其动作条",
+      "The next Linux server update no longer stops with \"has a different checksum": "下一次 Linux 服务器更新不再因“has a different checksum”而中止",
+      "Updates now suggest replacing a modified worldserver.exe": "更新现在会建议替换被修改的 worldserver.exe",
+      "The Custom Races client patch can be installed again": "自定义种族客户端补丁可以再次安装",
+      "Plugin modules show their Remove button again": "插件模块重新显示“删除”按钮",
+      "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions 可以再次在 Wildcard 和 Reborn 服务器上启用",
+      "Modules a realm cannot run say so instead of Always on": "服务器无法运行的模块不再显示“始终启用”",
+      "Custom Races patch buttons are back on the module card": "自定义种族补丁按钮回到了模块卡片上"
     }
   },
   "server": {

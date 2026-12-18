@@ -1,8 +1,9 @@
 {
-  "version": "1.0.2",
+  "version": "1.0.3",
   "notes": [
-    "The Custom Races client patch can be installed from the Modules page again",
-    "Updates suggest replacing a modified worldserver.exe with the packaged one",
-    "Portable characters keep their action bars with the newest server"
+    "Plugin modules show their Remove button again",
+    "CoA Companions can be switched on for Wildcard and Reborn realms again",
+    "Modules a realm cannot run say so instead of Always on",
+    "Custom Races patch buttons are back on the module card"
   ]
 }

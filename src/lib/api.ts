@@ -659,6 +659,7 @@ export interface RaceAvailability {
 
 export interface CustomRacesClientStatus {
   version: string | null;
+  latestVersion: string;
   state: ClientPatchState;
   installedMpqs: number;
   totalMpqs: number;

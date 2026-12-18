@@ -242,8 +242,19 @@ pub fn companions_on_other_realms(root: &Path) -> bool {
     static SEEN: OnceLock<Mutex<HashMap<(PathBuf, u64, Option<std::time::SystemTime>), bool>>> = OnceLock::new();
     const MARKER: &[u8] = b"Druid_Guardian_Tank";
     let mut files = vec![crate::layout::executables(root).0];
+    // A plugin sits in `Core/plugins` itself or, on a modular server, in its own folder there.
+    let is_plugin = |p: &PathBuf| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(crate::plugins::PLUGIN_EXT));
     if let Ok(plugins) = fs::read_dir(root.join("Core/plugins")) {
-        files.extend(plugins.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case(crate::plugins::PLUGIN_EXT))));
+        for entry in plugins.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if let Ok(inner) = fs::read_dir(&path) {
+                    files.extend(inner.flatten().map(|e| e.path()).filter(is_plugin));
+                }
+            } else if is_plugin(&path) {
+                files.push(path);
+            }
+        }
     }
     files.into_iter().any(|file| {
         let Ok(meta) = fs::metadata(&file) else { return false };
@@ -1276,6 +1287,20 @@ mod tests {
         assert_eq!(view("companions").compatibility, "experimental");
         assert!(view("companions").switchable);
         assert_eq!(view("playerbots").compatibility, "unsupported", "SQUID stays CoA-only");
+    }
+
+    #[test]
+    fn companions_open_on_other_realms_when_their_plugin_sits_in_its_own_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("server");
+        let exe = crate::layout::executables(&root).0;
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"a modular world server").unwrap();
+        assert!(!companions_on_other_realms(&root));
+        let plugin = root.join("Core/plugins/companions").join(crate::plugins::artifact_name("companions"));
+        fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+        fs::write(&plugin, b"bot profiles ... Druid_Guardian_Tank ...").unwrap();
+        assert!(companions_on_other_realms(&root));
     }
 
     fn test_catalog() -> Vec<Entry> {

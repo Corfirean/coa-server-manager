@@ -99,7 +99,9 @@ pub struct PluginView {
 /// Resolve the metadata directory (`.manager` or `<server>.manager`).
 pub fn meta_dir(server: &Path) -> PathBuf {
     let dot = server.join(".manager");
-    if dot.is_dir() {
+    // The module builder keeps its SDK cache in `<server>/.manager/sdk`; that alone does not make it the
+    // metadata folder, or the registry next to the server would be missed.
+    if dot.join("plugins.json").is_file() {
         return dot;
     }
     if let Ok(dir) = crate::registry::metadata_dir_for(server) {
@@ -1513,6 +1515,21 @@ pub fn reconcile_squid_migrations(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn an_sdk_cache_inside_the_server_does_not_hide_the_plugin_registry_next_to_it() {
+        let d = tempdir().unwrap();
+        let server = d.path().join("CoA Server 2");
+        let sibling = d.path().join("CoA Server 2.manager");
+        fs::create_dir_all(server.join(".manager/sdk/d699bb7dab557939")).unwrap();
+        fs::create_dir_all(&sibling).unwrap();
+        fs::write(sibling.join("plugins.json"), r#"{"schema":1,"plugins":{}}"#).unwrap();
+        assert_eq!(registry_path(&server), sibling.join("plugins.json"));
+
+        // A registry kept inside the server still wins, as before.
+        fs::write(server.join(".manager/plugins.json"), r#"{"schema":1,"plugins":{}}"#).unwrap();
+        assert_eq!(registry_path(&server), server.join(".manager/plugins.json"));
+    }
 
     #[test]
     fn test_merge_conf_preserves_customizations() {

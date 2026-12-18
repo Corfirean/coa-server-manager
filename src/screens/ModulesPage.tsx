@@ -1743,7 +1743,14 @@ export function ModulesPage({
                         </button>
                       )}
                       {m.installed && !m.switchable && m.status !== "soon" && (
-                        <span className="mt-1.5 shrink-0 text-xs text-muted">{t("mod.alwaysOn")}</span>
+                        // A module that cannot be switched is either built in for good or blocked on this realm.
+                        <span className="mt-1.5 shrink-0 text-xs text-muted">
+                          {m.compatibility === "unsupported"
+                            ? t("mod.unavailableHere")
+                            : m.compatibility === "requires-squid"
+                              ? t("mod.requiresSquid")
+                              : t("mod.alwaysOn")}
+                        </span>
                       )}
                     </div>
 
@@ -1773,24 +1780,53 @@ export function ModulesPage({
                     )}
 
                     {/* Custom Races Client Patch status badge */}
-                    {m.id === "custom-races" && racesPatchStatus && (
-                      <div className="text-[11px] text-muted flex items-center gap-1.5">
-                        <span className={cn(
-                          "h-2 w-2 rounded-full",
-                          racesPatchStatus.state === "enabled" ? "bg-ok" : racesPatchStatus.state === "disabled" ? "bg-muted" : "bg-warn"
-                        )} />
-                        <span>
-                          {locale === "ru" ? "Патч клиента: " : "Client patch: "}
-                          <strong>
-                            {racesPatchStatus.state === "enabled"
-                              ? (locale === "ru" ? "Активен" : "Active")
-                              : racesPatchStatus.state === "disabled"
-                              ? (locale === "ru" ? "Отключен" : "Disabled")
-                              : (locale === "ru" ? "Не установлен" : "Not installed")}
-                          </strong>
-                        </span>
-                      </div>
-                    )}
+                    {m.id === "custom-races" && racesPatchStatus && (() => {
+                      const st = racesPatchStatus;
+                      const outdated = st.state === "partially-installed" && !!st.version && st.version !== st.latestVersion;
+                      const ok = st.state === "enabled" || st.state === "disabled";
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-[11px] text-muted flex items-center gap-1.5">
+                            <span className={cn("h-2 w-2 rounded-full", st.state === "enabled" ? "bg-ok" : st.state === "disabled" ? "bg-muted" : "bg-warn")} />
+                            <span>
+                              {locale === "ru" ? "Патч клиента: " : "Client patch: "}
+                              <strong>
+                                {st.state === "enabled"
+                                  ? (locale === "ru" ? "Активен" : "Active")
+                                  : st.state === "disabled"
+                                  ? (locale === "ru" ? "Отключен" : "Disabled")
+                                  : outdated
+                                  ? (locale === "ru" ? `Устарел (${st.version})` : `Outdated (${st.version})`)
+                                  : st.state === "partially-installed"
+                                  ? (locale === "ru" ? "Повреждён" : "Damaged")
+                                  : (locale === "ru" ? "Не установлен" : "Not installed")}
+                              </strong>
+                              {ok && st.version && <span className="ml-1">{st.version}</span>}
+                            </span>
+                          </div>
+                          {/* The patch controls stay on the card: an update or repair must not hide in the settings. */}
+                          {!ok && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              className="h-7 px-3 text-xs"
+                              disabled={toggling !== null || racesInstalling || !st.clientPath}
+                              title={!st.clientPath ? t("races.patch.noClient") : racesInstalling && racesProgress ? racesProgress.step : undefined}
+                              onClick={() => void installClientPatch()}
+                            >
+                              {racesInstalling && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                              {racesInstalling && racesProgress
+                                ? `${Math.round(racesProgress.percent * 100)}%`
+                                : st.state === "not-installed"
+                                ? t("races.patch.install")
+                                : outdated
+                                ? t("races.patch.update", { v: st.latestVersion })
+                                : t("races.patch.repair")}
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="mt-auto flex items-center justify-between border-t border-line/40 pt-3">
                       <div className="flex items-center gap-2">
