@@ -227,7 +227,11 @@
     "Corfirean/coa-server-manager:20261214-linux-release-sql-modules.md",
     "Corfirean/coa-server-manager:20261215-custom-races-2-0-7-client.md",
     "Corfirean/coa-server-manager:20261215-mysql-start-without-listed-listener.md",
-    "Corfirean/coa-server-manager:20261216-remove-preview-branding.md"
+    "Corfirean/coa-server-manager:20261216-linux-circlet-migration-checksum.md",
+    "Corfirean/coa-server-manager:20261216-remove-preview-branding.md",
+    "Corfirean/coa-server-manager:20261217-portable-action-bar-ranks.md",
+    "Corfirean/coa-server-manager:20261217-update-suggests-packaged-server-programs.md",
+    "Corfirean/coa-server-manager:20261218-custom-races-patch-install.md"
   ],
   "releases": [
     {
@@ -1120,6 +1124,20 @@
       ],
       "commit": "b735c37af2e2e9c52280e321b243c64c174f3b26",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.0...v1.0.1"
+    },
+    {
+      "tag": "v1.0.2",
+      "version": "1.0.2",
+      "date": "2026-12-18",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.2",
+      "notes": [
+        "The next Linux server update no longer stops with \"has a different checksum",
+        "Portable characters keep their action bars with the newest server",
+        "Updates now suggest replacing a modified worldserver.exe",
+        "The Custom Races client patch can be installed again"
+      ],
+      "commit": "b85bd7f880a7dfa380e11542e3f76130a3cf7140",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.1...v1.0.2"
     }
   ]
 }

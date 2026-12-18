@@ -8,6 +8,15 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 1.0.2 — 2026-12-18
+
+- The next Linux server update no longer stops with "has a different checksum.
+- Portable characters keep their action bars with the newest server.
+- Updates now suggest replacing a modified worldserver.exe.
+- The Custom Races client patch can be installed again.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.2) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v1.0.1...v1.0.2)
+
 ## 1.0.1 — 2026-12-16
 
 - Remove leftover Preview Edition labels in the Manager.
