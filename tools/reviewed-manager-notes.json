@@ -1,6 +1,8 @@
 {
-  "version": "1.0.1",
+  "version": "1.0.2",
   "notes": [
-    "Remove leftover Preview Edition labels in the Manager"
+    "The Custom Races client patch can be installed from the Modules page again",
+    "Updates suggest replacing a modified worldserver.exe with the packaged one",
+    "Portable characters keep their action bars with the newest server"
   ]
 }

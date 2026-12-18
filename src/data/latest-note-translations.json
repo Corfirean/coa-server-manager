@@ -87,7 +87,10 @@
       "Linux release builds no longer stop on two file-system differences": "Релизные сборки под Linux больше не падают из-за двух отличий файловой системы",
       "Custom Races installs the 2.0.7 client": "Custom Races устанавливает клиент версии 2.0.7",
       "The server starts when Windows hides the database's port": "Сервер запускается, даже если Windows скрывает порт базы данных",
-      "Remove leftover Preview Edition labels in the Manager": "Убраны оставшиеся надписи Preview Edition в интерфейсе менеджера"
+      "Remove leftover Preview Edition labels in the Manager": "Убраны оставшиеся надписи Preview Edition в интерфейсе менеджера",
+      "The Custom Races client patch can be installed from the Modules page again": "Патч клиента для дополнительных рас снова устанавливается со страницы «Модули»",
+      "Updates suggest replacing a modified worldserver.exe with the packaged one": "Обновление предлагает заменить изменённый worldserver.exe файлом из пакета",
+      "Portable characters keep their action bars with the newest server": "Переносимые персонажи сохраняют панели действий на новейшем сервере"
     },
     "de": {
       "The game client link points to the new community site address, coa-core.org": "Der Link zum Spielclient führt jetzt zur neuen Adresse der Community-Website, coa-core.org",
@@ -176,7 +179,10 @@
       "Linux release builds no longer stop on two file-system differences": "Linux-Release-Builds brechen nicht mehr an zwei Dateisystemunterschieden ab",
       "Custom Races installs the 2.0.7 client": "Custom Races installiert den Client 2.0.7",
       "The server starts when Windows hides the database's port": "Der Server startet auch dann, wenn Windows den Datenbankport verbirgt",
-      "Remove leftover Preview Edition labels in the Manager": "Übrig gebliebene Preview-Edition-Beschriftungen im Manager entfernt"
+      "Remove leftover Preview Edition labels in the Manager": "Übrig gebliebene Preview-Edition-Beschriftungen im Manager entfernt",
+      "The Custom Races client patch can be installed from the Modules page again": "Der Client-Patch für Custom Races lässt sich wieder auf der Seite „Module“ installieren",
+      "Updates suggest replacing a modified worldserver.exe with the packaged one": "Updates schlagen vor, eine veränderte worldserver.exe durch die mitgelieferte zu ersetzen",
+      "Portable characters keep their action bars with the newest server": "Portable Charaktere behalten ihre Aktionsleisten auf dem neuesten Server"
     },
     "fr": {
       "The game client link points to the new community site address, coa-core.org": "Le lien vers le client du jeu mène à la nouvelle adresse du site de la communauté, coa-core.org",
@@ -265,7 +271,10 @@
       "Linux release builds no longer stop on two file-system differences": "Les builds Linux ne s'arrêtent plus sur deux différences de système de fichiers",
       "Custom Races installs the 2.0.7 client": "Custom Races installe le client 2.0.7",
       "The server starts when Windows hides the database's port": "Le serveur démarre même lorsque Windows masque le port de la base de données",
-      "Remove leftover Preview Edition labels in the Manager": "Suppression des libellés Preview Edition restants dans le Manager"
+      "Remove leftover Preview Edition labels in the Manager": "Suppression des libellés Preview Edition restants dans le Manager",
+      "The Custom Races client patch can be installed from the Modules page again": "Le patch client Custom Races s’installe de nouveau depuis la page Modules",
+      "Updates suggest replacing a modified worldserver.exe with the packaged one": "Les mises à jour proposent de remplacer un worldserver.exe modifié par celui du paquet",
+      "Portable characters keep their action bars with the newest server": "Les personnages portables conservent leurs barres d’action avec le serveur le plus récent"
     },
     "es": {
       "The game client link points to the new community site address, coa-core.org": "El enlace al cliente del juego apunta a la nueva dirección del sitio de la comunidad, coa-core.org",
@@ -354,7 +363,10 @@
       "Linux release builds no longer stop on two file-system differences": "Las compilaciones de Linux ya no fallan por dos diferencias del sistema de archivos",
       "Custom Races installs the 2.0.7 client": "Custom Races instala el cliente 2.0.7",
       "The server starts when Windows hides the database's port": "El servidor arranca incluso cuando Windows oculta el puerto de la base de datos",
-      "Remove leftover Preview Edition labels in the Manager": "Eliminadas las etiquetas restantes de Preview Edition en el Manager"
+      "Remove leftover Preview Edition labels in the Manager": "Eliminadas las etiquetas restantes de Preview Edition en el Manager",
+      "The Custom Races client patch can be installed from the Modules page again": "El parche de cliente de Custom Races vuelve a instalarse desde la página Módulos",
+      "Updates suggest replacing a modified worldserver.exe with the packaged one": "Las actualizaciones proponen sustituir un worldserver.exe modificado por el del paquete",
+      "Portable characters keep their action bars with the newest server": "Los personajes portátiles conservan sus barras de acción con el servidor más reciente"
     },
     "zh": {
       "The game client link points to the new community site address, coa-core.org": "游戏客户端链接现指向社区网站的新地址 coa-core.org",
@@ -443,7 +455,10 @@
       "Linux release builds no longer stop on two file-system differences": "Linux 发布构建不再因两处文件系统差异而中断",
       "Custom Races installs the 2.0.7 client": "Custom Races 现已安装 2.0.7 客户端",
       "The server starts when Windows hides the database's port": "即使 Windows 隐藏数据库端口，服务器也能正常启动",
-      "Remove leftover Preview Edition labels in the Manager": "移除管理器中残留的 Preview Edition 标识"
+      "Remove leftover Preview Edition labels in the Manager": "移除管理器中残留的 Preview Edition 标识",
+      "The Custom Races client patch can be installed from the Modules page again": "可以再次从“模块”页面安装自定义种族客户端补丁",
+      "Updates suggest replacing a modified worldserver.exe with the packaged one": "更新会建议用安装包中的文件替换被修改的 worldserver.exe",
+      "Portable characters keep their action bars with the newest server": "便携角色在最新服务器上保留其动作条"
     }
   },
   "server": {
