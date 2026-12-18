@@ -8,6 +8,15 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 1.0.3 — 2026-12-18
+
+- CoA Companions can be switched on for Wildcard and Reborn realms again.
+- Plugin modules show their Remove button again.
+- Custom Races patch buttons are back on the module card.
+- Modules a realm cannot run say so instead of Always on.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.3) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v1.0.2...v1.0.3)
+
 ## 1.0.2 — 2026-12-18
 
 - The next Linux server update no longer stops with "has a different checksum.

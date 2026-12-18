@@ -231,7 +231,11 @@
     "Corfirean/coa-server-manager:20261216-remove-preview-branding.md",
     "Corfirean/coa-server-manager:20261217-portable-action-bar-ranks.md",
     "Corfirean/coa-server-manager:20261217-update-suggests-packaged-server-programs.md",
-    "Corfirean/coa-server-manager:20261218-custom-races-patch-install.md"
+    "Corfirean/coa-server-manager:20261218-companions-plugin-folder.md",
+    "Corfirean/coa-server-manager:20261218-custom-races-patch-install.md",
+    "Corfirean/coa-server-manager:20261218-plugin-registry-sdk-folder.md",
+    "Corfirean/coa-server-manager:20261218-races-patch-card-buttons.md",
+    "Corfirean/coa-server-manager:20261218-unavailable-module-label.md"
   ],
   "releases": [
     {
@@ -1138,6 +1142,20 @@
       ],
       "commit": "b85bd7f880a7dfa380e11542e3f76130a3cf7140",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.1...v1.0.2"
+    },
+    {
+      "tag": "v1.0.3",
+      "version": "1.0.3",
+      "date": "2026-12-18",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.3",
+      "notes": [
+        "CoA Companions can be switched on for Wildcard and Reborn realms again",
+        "Plugin modules show their Remove button again",
+        "Custom Races patch buttons are back on the module card",
+        "Modules a realm cannot run say so instead of Always on"
+      ],
+      "commit": "f4554bf53cd4498400bdc0d4ae4e04b058c29b08",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.2...v1.0.3"
     }
   ]
 }
