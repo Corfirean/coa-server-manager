@@ -146,16 +146,16 @@ pub fn plan_sql_review(module_id: &str, report: &CompatibilityReport) -> Option<
     })
 }
 
-/// A module the build engine packaged into `.manager/plugin-store/<id>/<version>`: its metadata, DLL and
-/// configuration templates, ready for the registry.
+/// A module the build engine packaged into `.manager/plugin-store/<id>/<version>`: its metadata,
+/// platform plugin binary (`.dll` or `.so`) and configuration templates, ready for the registry.
 pub fn built_package(realm_root: &Path, module_id: &str, version: &str) -> Result<(PluginMetadata, Vec<u8>, Vec<(String, Vec<u8>)>)> {
     let store_dir = realm_root.join(".manager").join("plugin-store").join(module_id).join(version);
-    let dll_name = format!("{}.dll", module_id);
+    let dll_name = crate::plugins::artifact_name(module_id);
     let dll_path = store_dir.join(&dll_name);
 
     if !dll_path.is_file() {
         return Err(Error::Invalid(format!(
-            "Plugin package DLL not found in store: {}", dll_path.display()
+            "Plugin package not found in store: {}", dll_path.display()
         )));
     }
 
@@ -294,4 +294,35 @@ pub fn remove_preview_module(realm_root: &Path, module_id: &str) -> Result<Strin
         "Plugin '{}' removed from realm plugins. Database tables and user data were preserved.",
         module_id
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn built_package_loads_platform_artifact() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir
+            .path()
+            .join(".manager/plugin-store/npc-buffer/1.0.0");
+        fs::create_dir_all(&store).unwrap();
+        let artifact = crate::plugins::artifact_name("npc-buffer");
+        let bytes = b"fake-plugin-binary";
+        fs::write(store.join(&artifact), bytes).unwrap();
+        fs::write(
+            store.join("plugin.json"),
+            r#"{"display_name":"NPC Buffer","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        fs::write(store.join("npc_buffer.conf.dist"), b"NPCBuffer.Enable = 1\n").unwrap();
+
+        let (meta, got_bytes, confs) =
+            built_package(dir.path(), "npc-buffer", "1.0.0").expect("built_package failed");
+        assert_eq!(meta.id, "npc-buffer");
+        assert_eq!(meta.name, "NPC Buffer");
+        assert_eq!(got_bytes, bytes);
+        assert_eq!(confs.len(), 1);
+        assert_eq!(confs[0].0, "npc_buffer.conf.dist");
+    }
 }
