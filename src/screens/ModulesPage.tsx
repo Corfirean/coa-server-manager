@@ -1188,7 +1188,7 @@ export function ModulesPage({
     // Dungeon Clear is part of SQUID's Playerbots (switched with it); its settings open from the SQUID card.
     return m.id !== "dungeon-clear";
   });
-  const missingModules = modules?.filter((m) => m.missing) ?? [];
+  const missingModules = modules?.filter((m) => m.missing && m.compatibility !== "unsupported") ?? [];
   const dungeonClear = modules?.find((m) => m.id === "dungeon-clear" && m.installed && m.has_settings) ?? null;
   const selectedModule = modules?.find((m) => m.id === openSettings) ?? null;
   const selectedModuleIndex = installedModules.findIndex((m) => m.id === (openSettings === "dungeon-clear" ? "playerbots" : openSettings));
