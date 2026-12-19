@@ -1698,26 +1698,6 @@ async fn module_set_enabled(
     let root = path_of(&state, &id)?;
     let _guard = BusyGuard::acquire(&state, &id)?;
     blocking(move || {
-        // 1. If registered as dynamic plugin in .manager/plugins.json, synchronize plugin state
-        if let Ok(ref r) = coa_core::plugins::load_registry(&root) {
-            let plug_key = if r.plugins.contains_key(&module) {
-                Some(module.clone())
-            } else if r.plugins.contains_key(&format!("coa-{}", module)) {
-                Some(format!("coa-{}", module))
-            } else if r.plugins.contains_key(&format!("mod-{}", module)) {
-                Some(format!("mod-{}", module))
-            } else if r.plugins.contains_key(&format!("mod-coa-{}", module)) {
-                Some(format!("mod-coa-{}", module))
-            } else {
-                None
-            };
-
-            if let Some(key) = plug_key {
-                let _ = coa_core::plugins::set_enabled(&root, &key, enabled);
-            }
-        }
-
-        // 2. Synchronize module .conf file / core setting
         let dir = match install_meta(&root) {
             Ok((dir, _)) => dir,
             Err(_) => {
@@ -1726,7 +1706,7 @@ async fn module_set_enabled(
                 fallback
             }
         };
-        coa_core::modules::set_enabled(&root, &dir, &module, enabled)
+        coa_core::modules::switch(&root, &dir, &module, enabled)
     })
     .await
 }

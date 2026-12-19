@@ -54,6 +54,10 @@ pub fn rebuild_for_current_core(
         if out.iter().any(|o| matches!(o, ModuleRebuild::Installed { id: done, .. } if done == id)) {
             continue;
         }
+        if built_into_core(realm_root, id) {
+            plugins::disable_with_reason(realm_root, id, "this version of the server has the module built in")?;
+            continue;
+        }
         if entry.enabled && plugins::installed_plugin_fingerprint(realm_root, id).as_deref() == Some(host.as_str()) {
             out.push(ModuleRebuild::UpToDate { id: id.clone() });
             continue;
@@ -91,7 +95,7 @@ fn bring_up_to_date(
         reuse_stored(realm_root, id, &sha).map_err(|e| e.to_string())?;
         return Ok(ModuleRebuild::Reused { id: id.to_string() });
     }
-    if let Some(res) = try_install_prebuilt(realm_root, id, host, None, true) {
+    if let Some(res) = try_install_prebuilt(realm_root, id, host, None, Apply::Update) {
         res?;
         return Ok(ModuleRebuild::Reused { id: id.to_string() });
     }
@@ -104,7 +108,7 @@ fn bring_up_to_date(
     if !has_local_sources {
         if let Some(rec) = recommended(realm_root).and_then(|r| r.modules.into_iter().find(|m| m.id == id)) {
             let started = std::time::Instant::now();
-            install_module_sources(realm_root, &rec, true)?;
+            install_module_sources(realm_root, &rec, Apply::Update)?;
             return Ok(ModuleRebuild::Rebuilt { id: id.to_string(), seconds: started.elapsed().as_secs() });
         }
         if recipe.is_none() {
@@ -220,6 +224,60 @@ pub struct BundledSource {
     pub path: String,
 }
 
+/// The repository of the core itself. Modules kept in its `modules/` folder only come as prebuilt plugins.
+const CORE_REPOSITORY: &str = "Corfirean/azerothcore-wotlk-coa";
+
+/// Modules that were part of the world server until they became plugins. A core that does not list them still has them
+/// inside.
+const ONCE_IN_THE_CORE: &[&str] = &["ah-bot", "mod-pbc", "npc-enchanter", "time-is-time"];
+
+/// How a module that was left out is recorded; anything else means it was installed or declined.
+const NOT_WANTED: &str = "not wanted";
+
+/// The modules this core loads as plugins; None for a core without such a list (everything built in, or a bare host).
+pub fn plugin_modules(realm_root: &Path) -> Option<Vec<String>> {
+    recommended(realm_root).map(|r| r.modules.into_iter().map(|m| m.id).collect())
+}
+
+/// Whether this core carries the module inside the world server, so its plugin must stay switched off.
+pub fn built_into_core(realm_root: &Path, id: &str) -> bool {
+    ONCE_IN_THE_CORE.contains(&id) && plugin_modules(realm_root).is_some_and(|ids| !ids.iter().any(|m| m == id))
+}
+
+/// Whether the module was never installed here, as opposed to removed by the owner.
+pub fn never_installed(realm_root: &Path, id: &str) -> bool {
+    load_handled(realm_root).get(id).is_none_or(|how| how.starts_with(NOT_WANTED))
+}
+
+/// Remembers that the owner removed a module, so that no core update brings it back.
+pub(crate) fn mark_removed(realm_root: &Path, id: &str) {
+    let mut handled = load_handled(realm_root);
+    handled.insert(id.to_string(), "removed by the owner".into());
+    save_handled(realm_root, &handled);
+}
+
+/// Makes sure the plugin of a module that is about to be switched on is there and fits this core. A module installed
+/// now stays switched off until the caller switches it on. Does nothing for a module this core has built in.
+pub fn ensure_installed(realm_root: &Path, id: &str) -> std::result::Result<(), String> {
+    let Some(m) = recommended(realm_root).and_then(|r| r.modules.into_iter().find(|m| m.id == id)) else {
+        return Ok(());
+    };
+    plugins::require_server_stopped(realm_root).map_err(|e| e.to_string())?;
+    if plugins::load_registry(realm_root).map_err(|e| e.to_string())?.plugins.contains_key(id) {
+        if let Some(host) = crate::provenance::realm_host_fingerprint(realm_root) {
+            if plugins::installed_plugin_fingerprint(realm_root, id).as_deref() != Some(host.as_str()) {
+                bring_up_to_date(realm_root, id, &host, &|_, _| {})?;
+            }
+        }
+        return Ok(());
+    }
+    install_one(realm_root, &m, false)?;
+    let mut handled = load_handled(realm_root);
+    handled.insert(m.id.clone(), m.commit.clone());
+    save_handled(realm_root, &handled);
+    Ok(())
+}
+
 fn recommended(realm_root: &Path) -> Option<Recommended> {
     let path = plugins::plugins_install_dir(realm_root).join("recommended.json");
     let r: Recommended = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
@@ -305,21 +363,27 @@ fn install_recommended(realm_root: &Path, progress: &dyn Fn(&str, &str)) -> Vec<
     let mut out = Vec::new();
     for m in &rec.modules {
         let registry = plugins::load_registry(realm_root).unwrap_or_default();
-        if handled.contains_key(&m.id) || registry.plugins.contains_key(&m.id) {
+        if registry.plugins.contains_key(&m.id) {
+            continue;
+        }
+        // Left out earlier because it was switched off: the owner may have switched it on in its settings since.
+        if handled.get(&m.id).is_some_and(|how| {
+            !how.starts_with(NOT_WANTED) || config_switch(realm_root, &m.id, false) != Some(true)
+        }) {
             continue;
         }
         let enabled: Vec<String> = registry.plugins.iter().filter(|(_, e)| e.enabled).map(|(k, _)| k.clone()).collect();
         if !rule_allows(realm_root, m.when.as_deref(), &enabled) {
-            handled.insert(m.id.clone(), format!("not wanted ({})", m.when.as_deref().unwrap_or("")));
+            handled.insert(m.id.clone(), format!("{NOT_WANTED} ({})", m.when.as_deref().unwrap_or("")));
             continue;
         }
-        if explicitly_disabled_in_config(realm_root, &m.id) {
-            handled.insert(m.id.clone(), "not wanted (disabled in config)".into());
+        if config_switch(realm_root, &m.id, true) == Some(false) {
+            handled.insert(m.id.clone(), format!("{NOT_WANTED} (disabled in config)"));
             continue;
         }
         progress(&m.id, "Downloading and building the module for this core");
         let started = std::time::Instant::now();
-        match install_one(realm_root, m) {
+        match install_one(realm_root, m, true) {
             Ok(()) => {
                 handled.insert(m.id.clone(), m.commit.clone());
                 out.push(ModuleRebuild::Installed { id: m.id.clone(), seconds: started.elapsed().as_secs() });
@@ -332,30 +396,22 @@ fn install_recommended(realm_root: &Path, progress: &dyn Fn(&str, &str)) -> Vec<
     out
 }
 
-fn explicitly_disabled_in_config(realm_root: &Path, id: &str) -> bool {
-    let Some(entry) = crate::modules::catalog().into_iter().find(|e| e.id == id) else {
-        return false;
-    };
-    if entry.enable_key.is_empty() {
-        return false;
-    }
+/// The module's own switch in its settings file; with `defaults` also in the template when there is no file yet.
+pub(crate) fn config_switch(realm_root: &Path, id: &str, defaults: bool) -> Option<bool> {
+    let entry = crate::modules::catalog().into_iter().find(|e| e.id == id).filter(|e| !e.enable_key.is_empty())?;
     let conf_dir = plugins::modules_config_dir(realm_root);
-    let path = [Some(entry.conf.as_str()), entry.alt_conf.as_deref()]
-        .into_iter()
-        .flatten()
+    let names: Vec<&str> = [Some(entry.conf.as_str()), entry.alt_conf.as_deref()].into_iter().flatten().collect();
+    let path = names
+        .iter()
         .map(|name| conf_dir.join(name))
-        .find(|p| p.is_file());
-    let Some(path) = path else {
-        return false;
-    };
-    let Ok(bytes) = fs::read(path) else {
-        return false;
-    };
-    let Ok(conf) = crate::config::parser::ConfFile::parse_bytes(&bytes) else {
-        return false;
-    };
-    conf.get(&entry.enable_key)
-        .is_some_and(|v| matches!(v.trim().trim_matches('"').to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
+        .chain(names.iter().filter(|_| defaults).map(|name| conf_dir.join(format!("{name}.dist"))))
+        .find(|p| p.is_file())?;
+    let conf = crate::config::parser::ConfFile::parse_bytes(&fs::read(path).ok()?).ok()?;
+    match conf.get(&entry.enable_key)?.trim().trim_matches('"').to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
 }
 
 /// The commit this core recommends for an installed module when it differs from the one the module was built
@@ -377,7 +433,7 @@ pub fn update_to_recommended(realm_root: &Path, id: &str) -> std::result::Result
         return Err(format!("'{id}' is not installed"));
     }
     if let Some(host) = crate::provenance::realm_host_fingerprint(realm_root) {
-        if let Some(res) = try_install_prebuilt(realm_root, &m.id, &host, Some(&m.commit), true) {
+        if let Some(res) = try_install_prebuilt(realm_root, &m.id, &host, Some(&m.commit), Apply::Update) {
             res?;
             let mut handled = load_handled(realm_root);
             handled.insert(m.id.clone(), m.commit.clone());
@@ -385,20 +441,36 @@ pub fn update_to_recommended(realm_root: &Path, id: &str) -> std::result::Result
             return Ok(m.commit.clone());
         }
     }
-    install_module_sources(realm_root, m, true)?;
+    install_module_sources(realm_root, m, Apply::Update)?;
     let mut handled = load_handled(realm_root);
     handled.insert(m.id.clone(), m.commit.clone());
     save_handled(realm_root, &handled);
     Ok(m.commit.clone())
 }
 
-fn install_one(realm_root: &Path, m: &RecommendedModule) -> std::result::Result<(), String> {
+fn install_one(realm_root: &Path, m: &RecommendedModule, enable: bool) -> std::result::Result<(), String> {
     if let Some(host) = crate::provenance::realm_host_fingerprint(realm_root) {
-        if let Some(res) = try_install_prebuilt(realm_root, &m.id, &host, Some(&m.commit), false) {
+        if let Some(res) = try_install_prebuilt(realm_root, &m.id, &host, Some(&m.commit), Apply::Install { enable }) {
             return res;
         }
     }
-    install_module_sources(realm_root, m, false)
+    install_module_sources(realm_root, m, Apply::Install { enable })
+}
+
+/// What to do with a module package: swap it in for the installed one, or add it, switched on or off.
+#[derive(Clone, Copy)]
+enum Apply {
+    Update,
+    Install { enable: bool },
+}
+
+impl Apply {
+    fn run(self, realm_root: &Path, meta: plugins::PluginMetadata, dll: &[u8], confs: &[(String, &[u8])]) -> Result<()> {
+        match self {
+            Apply::Update => plugins::update(realm_root, meta, dll, None, confs),
+            Apply::Install { enable } => plugins::install(realm_root, meta, dll, None, confs, enable),
+        }
+    }
 }
 
 fn commits_match(have: &str, want: &str) -> bool {
@@ -413,7 +485,7 @@ fn try_install_prebuilt(
     id: &str,
     host: &str,
     expected_commit: Option<&str>,
-    update: bool,
+    apply: Apply,
 ) -> Option<std::result::Result<(), String>> {
     let dir = plugins::prebuilt_dir(realm_root).join(id);
     if !dir.is_dir() {
@@ -490,12 +562,7 @@ fn try_install_prebuilt(
     };
 
     let confs: Vec<(String, &[u8])> = conf_paths.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
-    let apply = if update {
-        plugins::update(realm_root, meta, &dll_bytes, None, &confs)
-    } else {
-        plugins::install(realm_root, meta, &dll_bytes, None, &confs, true)
-    };
-    if let Err(e) = apply {
+    if let Err(e) = apply.run(realm_root, meta, &dll_bytes, &confs) {
         return Some(Err(e.to_string()));
     }
     if plugins::installed_plugin_fingerprint(realm_root, id).as_deref() != Some(host) {
@@ -507,7 +574,10 @@ fn try_install_prebuilt(
     Some(Ok(()))
 }
 
-fn install_module_sources(realm_root: &Path, m: &RecommendedModule, update: bool) -> std::result::Result<(), String> {
+fn install_module_sources(realm_root: &Path, m: &RecommendedModule, apply: Apply) -> std::result::Result<(), String> {
+    if m.repo == CORE_REPOSITORY {
+        return Err(format!("the package of '{}' is missing from this server or damaged; update or repair the server", m.id));
+    }
     let cache = source_cache();
     let (owner, name) = split_repo(&m.repo)?;
     let primary = crate::module_sources::fetch_pinned(owner, name, &m.commit, &cache).map_err(|e| e.to_string())?;
@@ -537,11 +607,7 @@ fn install_module_sources(realm_root: &Path, m: &RecommendedModule, update: bool
     }
     let (meta, dll, confs) = crate::preview::built_package(realm_root, &m.id, &built.version).map_err(|e| e.to_string())?;
     let confs: Vec<(String, &[u8])> = confs.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
-    if update {
-        plugins::update(realm_root, meta, &dll, None, &confs).map_err(|e| e.to_string())
-    } else {
-        plugins::install(realm_root, meta, &dll, None, &confs, true).map_err(|e| e.to_string())
-    }
+    apply.run(realm_root, meta, &dll, &confs).map_err(|e| e.to_string())
 }
 
 
@@ -845,7 +911,7 @@ mod tests {
 
         // Wrong ABI
         write_prebuilt_fixture(server, "companions", &"f".repeat(64), commit, "CoA Companions");
-        assert!(try_install_prebuilt(server, "companions", &host_fp, Some(commit), false).is_none());
+        assert!(try_install_prebuilt(server, "companions", &host_fp, Some(commit), Apply::Install { enable: true }).is_none());
 
         // Corrupt digest
         write_prebuilt_fixture(server, "companions", &host_fp, commit, "CoA Companions");
@@ -857,7 +923,7 @@ mod tests {
             "dll_sha256": "0".repeat(64),
         });
         fs::write(plugins::prebuilt_dir(server).join("companions/plugin.json"), serde_json::to_vec(&bad_manifest).unwrap()).unwrap();
-        assert!(try_install_prebuilt(server, "companions", &host_fp, Some(commit), false).is_none());
+        assert!(try_install_prebuilt(server, "companions", &host_fp, Some(commit), Apply::Install { enable: true }).is_none());
     }
 
     #[test]
@@ -924,5 +990,188 @@ mod tests {
         ).unwrap();
         let fresh_out = rebuild_for_current_core(fresh, &|_, _| {}).unwrap();
         assert_eq!(fresh_out.len(), 2, "{fresh_out:?}");
+    }
+
+    const C1: &str = "1111111111111111111111111111111111111111";
+
+    /// A server as its owner had it: Companions installed and on, SQUID left out because it was off at the time.
+    fn bots_server() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let fp = "3".repeat(64);
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("server");
+        let meta_dir = dir.path().join("meta");
+        fs::create_dir_all(&meta_dir).unwrap();
+        fs::create_dir_all(server.join("Core/plugins")).unwrap();
+        fs::create_dir_all(server.join("Core/configs/modules")).unwrap();
+        fs::write(server.join("Core/worldserver.exe"), image("worldserver", &fp)).unwrap();
+        for id in ["companions", "playerbots", "npc-enchanter"] {
+            write_prebuilt_fixture(&server, id, &fp, C1, id);
+        }
+        fs::write(
+            server.join("Core/plugins/recommended.json"),
+            format!(
+                r#"{{"schema":1,"modules":[{{"id":"playerbots","repo":"Zyth45/mod-playerbots","commit":"{C1}","when":"config:playerbots.conf:AiPlayerbot.Enabled=1"}},{{"id":"companions","repo":"Corfirean/mod-coa-playerbots","commit":"{C1}","when":"unless:playerbots"}},{{"id":"npc-enchanter","repo":"Corfirean/azerothcore-wotlk-coa","commit":"{C1}"}}]}}"#
+            ),
+        )
+        .unwrap();
+        let conf = |name: &str, text: &str| fs::write(server.join("Core/configs/modules").join(name), text).unwrap();
+        conf("playerbots.conf", "AiPlayerbot.Enabled = 0\n");
+        conf("mod_coa_playerbots.conf", "CoaBots.Enable = 1\n");
+        conf("npc_enchanter.conf", "Enchanter.Enable = 0\n");
+        conf("coa.conf", "CoA.Any = 1\n");
+        (dir, server, meta_dir)
+    }
+
+    fn set_conf(server: &Path, name: &str, text: &str) {
+        fs::write(server.join("Core/configs/modules").join(name), text).unwrap();
+    }
+
+    fn conf_value(server: &Path, name: &str, key: &str) -> String {
+        let bytes = fs::read(server.join("Core/configs/modules").join(name)).unwrap();
+        crate::config::parser::ConfFile::parse_bytes(&bytes).unwrap().get(key).unwrap_or_default().to_string()
+    }
+
+    fn card(server: &Path, id: &str) -> crate::modules::ModuleView {
+        crate::modules::list(server).into_iter().find(|m| m.id == id).unwrap()
+    }
+
+    #[test]
+    fn switching_squid_on_installs_it_and_only_then_switches_companions_off() {
+        let (_dir, server, meta_dir) = bots_server();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        assert!(registry(&server).plugins["companions"].enabled);
+        assert!(!registry(&server).plugins.contains_key("playerbots"));
+        assert!(!card(&server, "playerbots").installed, "a settings file alone is not the module");
+
+        crate::modules::switch(&server, &meta_dir, "playerbots", true).unwrap();
+        let reg = registry(&server);
+        assert!(reg.plugins["playerbots"].enabled && !reg.plugins["companions"].enabled);
+        assert!(fs::read_to_string(plugins::lockfile_path(&server)).unwrap().contains("playerbots"));
+        assert_eq!(conf_value(&server, "playerbots.conf", "AiPlayerbot.Enabled"), "1");
+        assert_eq!(conf_value(&server, "mod_coa_playerbots.conf", "CoaBots.Enable"), "0");
+        let view = card(&server, "playerbots");
+        assert!(view.installed && view.enabled && view.can_remove);
+
+        crate::modules::switch(&server, &meta_dir, "companions", true).unwrap();
+        let reg = registry(&server);
+        assert!(!reg.plugins["playerbots"].enabled && reg.plugins["companions"].enabled);
+        assert_eq!(conf_value(&server, "playerbots.conf", "AiPlayerbot.Enabled"), "0");
+    }
+
+    #[test]
+    fn companions_stay_on_when_squid_cannot_be_installed() {
+        let (_dir, server, meta_dir) = bots_server();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        fs::remove_dir_all(plugins::prebuilt_dir(&server).join("playerbots")).unwrap();
+        let path = server.join("Core/plugins/recommended.json");
+        let broken = fs::read_to_string(&path).unwrap().replace("Zyth45/mod-playerbots", "not-a-repository");
+        fs::write(&path, broken).unwrap();
+
+        assert!(crate::modules::switch(&server, &meta_dir, "playerbots", true).is_err());
+        let reg = registry(&server);
+        assert!(reg.plugins["companions"].enabled && !reg.plugins.contains_key("playerbots"));
+        assert_eq!(conf_value(&server, "playerbots.conf", "AiPlayerbot.Enabled"), "0");
+        assert_eq!(conf_value(&server, "mod_coa_playerbots.conf", "CoaBots.Enable"), "1");
+    }
+
+    /// What Manager 1.0.3 left behind: SQUID on in its settings without its plugin, and Companions switched off.
+    #[test]
+    fn a_module_switched_on_only_in_its_settings_is_reported_and_repaired() {
+        let (_dir, server, meta_dir) = bots_server();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        plugins::set_enabled(&server, "companions", false).unwrap();
+        set_conf(&server, "playerbots.conf", "AiPlayerbot.Enabled = 1\n");
+        set_conf(&server, "mod_coa_playerbots.conf", "CoaBots.Enable = 0\n");
+        let view = card(&server, "playerbots");
+        assert!(view.missing && !view.installed && !view.enabled);
+        assert!(!card(&server, "npc-enchanter").missing);
+
+        // Going back to Companions works and clears the leftover setting.
+        crate::modules::switch(&server, &meta_dir, "companions", true).unwrap();
+        assert_eq!(conf_value(&server, "playerbots.conf", "AiPlayerbot.Enabled"), "0");
+        assert!(!card(&server, "playerbots").missing);
+
+        // The next core update installs what the settings ask for.
+        plugins::set_enabled(&server, "companions", false).unwrap();
+        set_conf(&server, "playerbots.conf", "AiPlayerbot.Enabled = 1\n");
+        let out = rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        assert!(
+            out.iter().any(|o| matches!(o, ModuleRebuild::Installed { id, .. } if id == "playerbots")),
+            "{out:?}"
+        );
+        assert!(registry(&server).plugins["playerbots"].enabled);
+    }
+
+    #[test]
+    fn a_module_moved_out_of_the_core_follows_its_settings_and_can_be_removed_for_good() {
+        let (_dir, server, meta_dir) = bots_server();
+        set_conf(&server, "npc_enchanter.conf", "Enchanter.Enable = 1\n");
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        let view = card(&server, "npc-enchanter");
+        assert!(view.installed && view.enabled && view.can_remove);
+        assert_eq!(view.component_type, crate::modules::ComponentType::DynamicDll);
+        // Still part of the core: listed by its settings, without a Remove button.
+        let core = card(&server, "client-compat");
+        assert!(core.installed && !core.can_remove);
+
+        plugins::remove(&server, "npc-enchanter").unwrap();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        let view = card(&server, "npc-enchanter");
+        assert!(!view.installed && !view.missing, "removed by the owner, not lost");
+
+        crate::modules::switch(&server, &meta_dir, "npc-enchanter", true).unwrap();
+        assert!(card(&server, "npc-enchanter").enabled);
+        crate::modules::switch(&server, &meta_dir, "npc-enchanter", false).unwrap();
+        assert!(!registry(&server).plugins["npc-enchanter"].enabled);
+        assert_eq!(conf_value(&server, "npc_enchanter.conf", "Enchanter.Enable"), "0");
+    }
+
+    #[test]
+    fn a_squid_plugin_built_by_the_owner_and_removed_is_not_installed_again() {
+        let (_dir, server, _) = bots_server();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        plugins::set_enabled(&server, "companions", false).unwrap();
+        let dll = image("playerbots", &"3".repeat(64));
+        plugins::install(&server, meta("playerbots", &dll), &dll, None, &[], true).unwrap();
+        set_conf(&server, "playerbots.conf", "AiPlayerbot.Enabled = 1\n");
+        plugins::remove(&server, "playerbots").unwrap();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        assert!(!registry(&server).plugins.contains_key("playerbots"));
+        assert!(!card(&server, "playerbots").missing);
+    }
+
+    #[test]
+    fn an_older_core_keeps_the_modules_it_has_built_in() {
+        let (_dir, server, meta_dir) = bots_server();
+        set_conf(&server, "npc_enchanter.conf", "Enchanter.Enable = 1\n");
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        // Back to a core that lists only the bots: NPC Enchanter is inside the world server again.
+        let path = server.join("Core/plugins/recommended.json");
+        let full = fs::read(&path).unwrap();
+        let mut rec: serde_json::Value = serde_json::from_slice(&full).unwrap();
+        rec["modules"].as_array_mut().unwrap().retain(|m| m["id"] != "npc-enchanter");
+        fs::write(&path, serde_json::to_vec(&rec).unwrap()).unwrap();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        assert!(!registry(&server).plugins["npc-enchanter"].enabled, "the world server already has the module");
+        let view = card(&server, "npc-enchanter");
+        assert!(view.installed && view.enabled && !view.can_remove);
+        assert_eq!(view.component_type, crate::modules::ComponentType::CoreEmbedded);
+        crate::modules::switch(&server, &meta_dir, "npc-enchanter", false).unwrap();
+        crate::modules::switch(&server, &meta_dir, "npc-enchanter", true).unwrap();
+        assert!(!registry(&server).plugins["npc-enchanter"].enabled);
+        assert!(card(&server, "npc-enchanter").enabled);
+        // And forward again: the plugin takes over.
+        fs::write(&path, full).unwrap();
+        rebuild_for_current_core(&server, &|_, _| {}).unwrap();
+        assert!(registry(&server).plugins["npc-enchanter"].enabled);
+    }
+
+    #[test]
+    fn a_core_module_without_its_package_asks_for_a_repair_instead_of_fetching_the_whole_core() {
+        let (_dir, server, meta_dir) = bots_server();
+        fs::remove_dir_all(plugins::prebuilt_dir(&server).join("npc-enchanter")).unwrap();
+        let error = crate::modules::switch(&server, &meta_dir, "npc-enchanter", true).unwrap_err().to_string();
+        assert!(error.contains("npc-enchanter") && error.contains("package"), "{error}");
+        assert_eq!(conf_value(&server, "npc_enchanter.conf", "Enchanter.Enable"), "0");
     }
 }

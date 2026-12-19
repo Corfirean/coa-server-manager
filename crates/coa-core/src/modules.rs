@@ -1,5 +1,5 @@
-//! Optional server modules. They are compiled into the server; what the owner decides is whether each one is on and how it is
-//! configured, which lives in `Core/configs/modules/<module>.conf` (the documented defaults are in the `.dist` beside it).
+//! Optional server modules. Most are plugins the world server loads, a few are part of the server itself. The owner decides
+//! which ones are there, whether each one is on and how it is configured, which lives in `Core/configs/modules/<module>.conf` (the documented defaults are in the `.dist` beside it).
 //! The list of known modules is a bundled catalog, so a module is added to the Manager by adding a few lines to it.
 
 use std::collections::BTreeMap;
@@ -174,6 +174,9 @@ pub struct ModuleView {
     #[serde(default)]
     pub available_commit: Option<String>,
     pub part_of: Option<String>,
+    /// Switched on in its settings, but its plugin was never installed, so it does nothing.
+    #[serde(default)]
+    pub missing: bool,
 }
 
 pub fn list(root: &Path) -> Vec<ModuleView> {
@@ -282,6 +285,8 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
         || root.join(".manager/plugins.json").is_file()
         || root.join(".manager/plugin-store").is_dir()
         || root.join("sdk.json").is_file();
+    // A core that lists its plugin modules has every other module of the catalog built in.
+    let plugin_modules = crate::rebuild::plugin_modules(root);
 
     let mut views: Vec<ModuleView> = cat.iter()
         .cloned()
@@ -304,7 +309,7 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                         "playerbots" => r.plugins.get("squid-playerbots").or_else(|| r.plugins.get("mod-playerbots")),
                         _ => None,
                     })
-            });
+            }).filter(|_| !crate::rebuild::built_into_core(root, &e.id));
 
             let alias_dlls: Vec<PathBuf> = match e.id.as_str() {
                 "content-scaling" => vec![
@@ -377,14 +382,17 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                         || root.join(".manager/plugins").join(crate::plugins::artifact_name("content-scaling")).is_file()
                         || root.join(".manager/plugins").join(crate::plugins::artifact_name("coa-content-scaling")).is_file()
                         || root.join(".manager/plugins").join(crate::plugins::artifact_name("mod-coa-content-scaling")).is_file();
-                    se_plugin.is_some() || se_dll || (!is_modular_host && (conf.is_file() || dist.is_file()))
+                    se_plugin.is_some() || se_dll || (!is_modular_host && plugin_modules.is_none() && (conf.is_file() || dist.is_file()))
                 };
 
                 (ComponentType::ContentPack, is_scaling_installed, false)
             } else if e.id == "dungeon-clear" {
-                let has_files = conf.is_file() || dist.is_file() || installed_commits.contains_key("dungeon-clear");
+                let has_files = (conf.is_file() || dist.is_file() || installed_commits.contains_key("dungeon-clear"))
+                    && (plugin_modules.is_none() || plugin_installed(root, "playerbots"));
                 (if is_modular_host && !has_files { ComponentType::DynamicDll } else { ComponentType::CoreEmbedded }, has_files, false)
-            } else if !is_modular_host {
+            } else if plugin_modules.as_ref().is_some_and(|ids| ids.contains(&e.id)) {
+                (ComponentType::DynamicDll, false, false)
+            } else if !is_modular_host || plugin_modules.is_some() {
                 let key = match e.id.as_str() {
                     "companions" => "bots",
                     "playerbots" => "squid",
@@ -485,8 +493,13 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                 None
             };
             let source_commit = installed_commits.get(key).cloned();
+            let missing = !installed
+                && plugin_modules.as_ref().is_some_and(|ids| ids.contains(&e.id))
+                && crate::rebuild::config_switch(root, &e.id, false) == Some(true)
+                && crate::rebuild::never_installed(root, &e.id);
 
             ModuleView {
+                missing,
                 version,
                 compatibility: if dependency_missing {
                     "requires-squid"
@@ -538,6 +551,10 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
             });
 
             if let Some(idx) = matched_idx {
+                // The world server of an older version has the module inside; its plugin only waits for the next update.
+                if crate::rebuild::built_into_core(root, &views[idx].id) {
+                    continue;
+                }
                 // Update existing canonical module entry instead of duplicating
                 views[idx].installed = true;
                 views[idx].enabled = plugin_entry.enabled;
@@ -619,6 +636,7 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                     source_commit,
                     available_commit: None,
                     part_of: None,
+                    missing: false,
                 });
             }
         }
@@ -666,12 +684,61 @@ fn require_bot_server_stopped(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The name the module's plugin is registered under; older Managers used other prefixes.
+fn plugin_id(root: &Path, id: &str) -> Option<String> {
+    if crate::rebuild::built_into_core(root, id) {
+        return None;
+    }
+    let registry = crate::plugins::load_registry(root).ok()?;
+    [id.to_string(), format!("coa-{id}"), format!("mod-{id}"), format!("mod-coa-{id}")]
+        .into_iter()
+        .chain((id == "playerbots").then(|| "squid-playerbots".to_string()))
+        .find(|name| registry.plugins.contains_key(name))
+}
+
+fn plugin_installed(root: &Path, id: &str) -> bool {
+    plugin_id(root, id).is_some()
+}
+
+/// Switches a module the way its owner means it: switching on installs the module first when it is not there yet, and
+/// the bot system it excludes goes off only after that. When anything fails, the other bot system keeps running.
+pub fn switch(root: &Path, meta: &Path, id: &str, on: bool) -> Result<()> {
+    if !on {
+        return switch_plugin_and_settings(root, meta, id, false);
+    }
+    crate::realms::guard_module(root, id)?;
+    crate::rebuild::ensure_installed(root, id).map_err(Error::Invalid)?;
+    let rival = match id {
+        "companions" => "playerbots",
+        "playerbots" => "companions",
+        _ => return switch_plugin_and_settings(root, meta, id, true),
+    };
+    let rival_was_on = match entry_in(&catalog(), rival) {
+        Ok(entry) => bot_enabled(root, &entry)?,
+        Err(_) => false,
+    };
+    if rival_was_on || crate::rebuild::config_switch(root, rival, false) == Some(true) {
+        switch_plugin_and_settings(root, meta, rival, false)?;
+    }
+    switch_plugin_and_settings(root, meta, id, true).inspect_err(|_| {
+        if rival_was_on {
+            let _ = switch_plugin_and_settings(root, meta, id, false);
+            let _ = switch_plugin_and_settings(root, meta, rival, true);
+        }
+    })
+}
+
+fn switch_plugin_and_settings(root: &Path, meta: &Path, id: &str, on: bool) -> Result<()> {
+    if let Some(name) = plugin_id(root, id) {
+        crate::plugins::set_enabled(root, &name, on)?;
+    }
+    set_enabled(root, meta, id, on)
+}
+
 pub fn set_enabled(root: &Path, meta: &Path, id: &str, on: bool) -> Result<()> {
     let _update_lock = crate::update::operation_lock(meta)?;
     crate::update::ensure_recovered(meta)?;
-    let is_dynamic_plugin = crate::plugins::load_registry(root)
-        .map(|r| r.plugins.contains_key(id))
-        .unwrap_or(false);
+    let is_dynamic_plugin = plugin_installed(root, id);
     let _lock = if is_dynamic_plugin || matches!(id, "companions" | "playerbots" | "dungeon-clear") {
         require_bot_server_stopped(root)?;
         fs::create_dir_all(root.join(".state"))?;
@@ -735,6 +802,10 @@ fn bot_enabled(root: &Path, e: &Entry) -> Result<bool> {
         {
             return Ok(p.enabled);
         }
+    }
+    // Its settings alone do nothing on a core that loads the bots as a plugin.
+    if crate::rebuild::plugin_modules(root).is_some_and(|ids| ids.contains(&e.id)) {
+        return Ok(false);
     }
     let name = conf_name(root, e);
     let conf = dir(root).join(&name);
@@ -821,23 +892,22 @@ fn set_enabled_in(cat: &[Entry], root: &Path, meta: &Path, id: &str, on: bool) -
             }
             let conf = active_file(root, &e)?;
             let mut file = ConfFile::parse_bytes(&fs::read(&conf)?)?;
-            if file.get(&e.enable_key).map(truthy).unwrap_or(e.default_on) == on
-                && file.get(&e.enable_key).is_some()
-            {
-                return Ok(());
+            if file.get(&e.enable_key).map(truthy) != Some(on) {
+                backup(meta, &conf)?;
+                file.set(
+                    &e.enable_key,
+                    if on { "1" } else { "0" },
+                    &["Changed by CoA Server Manager"],
+                );
+                fsx::atomic_write(&conf, file.to_text().as_bytes())?;
             }
-            backup(meta, &conf)?;
-            file.set(
-                &e.enable_key,
-                if on { "1" } else { "0" },
-                &["Changed by CoA Server Manager"],
-            );
-            fsx::atomic_write(&conf, file.to_text().as_bytes())?;
 
             // If registered as a dynamic plugin, synchronize plugins.lock and plugin state
-            if let Ok(reg) = crate::plugins::load_registry(root) {
-                if reg.plugins.contains_key(id) {
-                    let _ = crate::plugins::set_enabled(root, id, on);
+            if !crate::rebuild::built_into_core(root, id) {
+                if let Ok(reg) = crate::plugins::load_registry(root) {
+                    if reg.plugins.get(id).is_some_and(|p| p.enabled != on) {
+                        crate::plugins::set_enabled(root, id, on)?;
+                    }
                 }
             }
             if id == "playerbots" && on {

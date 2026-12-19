@@ -282,6 +282,8 @@ export interface ModuleView {
   /** a newer build of the module is recommended by the server's core; the owner chooses when to update */
   available_commit?: string | null;
   part_of?: string | null;
+  /** switched on in its settings, but its plugin was never installed */
+  missing?: boolean;
 }
 
 export interface MultiDimensionalStatus {

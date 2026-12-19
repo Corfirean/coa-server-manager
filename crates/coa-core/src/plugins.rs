@@ -1125,6 +1125,7 @@ pub fn remove(server: &Path, id: &str) -> Result<()> {
     tx.set_phase(TransactionPhase::Validating)?;
     check_crash_injection("before_commit");
     tx.commit()?;
+    crate::rebuild::mark_removed(server, &actual_id);
     Ok(())
 }
 

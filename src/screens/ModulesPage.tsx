@@ -269,7 +269,7 @@ const VERIFIED_CATALOG: VerifiedCatalogModule[] = [
   {
     id: "playerbots",
     name: "SQUID's Playerbots",
-    repo: "https://github.com/Corfirean/mod-playerbots",
+    repo: "https://github.com/Zyth45/mod-playerbots",
     category: "official",
     description: {
       ru: "Альтернативная система ботов со случайными ботами и полным ИИ.",
@@ -297,11 +297,11 @@ const VERIFIED_CATALOG: VerifiedCatalogModule[] = [
       en: "Connects LLMs to CoA Companions and SQUID Playerbots for natural dialogue, distinct personalities, and persistent memory.",
     },
     qualification: "OPTIMIZED_COA",
-    tier: "Core Module",
+    tier: "Tier 1: Dynamic DLL",
     verificationLevel: "PRODUCTION_SUPPORTED",
     notes: {
-      ru: "Встроен в ядро CoA и совместим с обоими типами ботов. После включения настройте подключение к OpenAI-совместимому API или локальной модели.",
-      en: "Built into the CoA core and compatible with both bot systems. Configure an OpenAI-compatible or local model endpoint after enabling.",
+      ru: "Отдельный модуль, совместим с обоими типами ботов. После включения настройте подключение к OpenAI-совместимому API или локальной модели.",
+      en: "A module of its own, compatible with both bot systems. Configure an OpenAI-compatible or local model endpoint after enabling.",
     },
     sqlRequired: true,
     canInstall: true,
@@ -339,14 +339,14 @@ const VERIFIED_CATALOG: VerifiedCatalogModule[] = [
       en: "Adjust the day and night cycle speed and starting game time.",
     },
     qualification: "OPTIMIZED_COA",
-    tier: "Core Module",
+    tier: "Tier 1: Dynamic DLL",
     verificationLevel: "PRODUCTION_SUPPORTED",
     notes: {
       ru: "Оптимизированный модуль синхронизации игрового времени с сервером.",
       en: "Optimized world time synchronization module.",
     },
     sqlRequired: false,
-    canInstall: false,
+    canInstall: true,
     isOfficial: true,
     icon: "sparkles",
   },
@@ -375,7 +375,7 @@ const VERIFIED_CATALOG: VerifiedCatalogModule[] = [
   {
     id: "ah-bot",
     name: "Auction House Bot",
-    repo: "https://github.com/azerothcore/mod-ah-bot",
+    repo: "https://github.com/Corfirean/azerothcore-wotlk-coa/tree/coa-bots/modules/mod-ah-bot-plus",
     category: "official",
     description: {
       ru: "Наполняет аукцион реалистичными настраиваемыми лотами.",
@@ -889,24 +889,34 @@ export function ModulesPage({
     setToggling(m.id);
     setError(null);
     try {
-      // Mutual exclusion check between companions and playerbots (squid)
-      if (m.id === "companions" && !m.enabled) {
-        const otherBot = modules?.find((x) => (x.id === "playerbots" || x.id === "squid") && x.enabled);
-        if (otherBot) {
-          await api.moduleSetEnabled(serverId, otherBot.id, false);
-        }
-      } else if ((m.id === "playerbots" || m.id === "squid") && !m.enabled) {
-        const compMod = modules?.find((x) => x.id === "companions" && x.enabled);
-        if (compMod) {
-          await api.moduleSetEnabled(serverId, "companions", false);
-        }
-      }
       await api.moduleSetEnabled(serverId, m.id, !m.enabled);
       setChanged(true);
       await load();
       if (m.id === "custom-races") {
         await loadRacesStatus();
       }
+      onChanged?.();
+    } catch (e) {
+      setError(asUiError(e));
+      await load();
+    } finally {
+      toggleLock.current = false;
+      setToggling(null);
+    }
+  }
+
+  /** Adds one of the server's own modules (its plugin comes with the server) and switches it on. */
+  async function installOfficialModule(id: string) {
+    if (toggleLock.current || racesInstalling) return;
+    toggleLock.current = true;
+    setToggling(id);
+    setError(null);
+    try {
+      await api.moduleSetEnabled(serverId, id, true);
+      setChanged(true);
+      await load();
+      setOpenSettings(id);
+      setActiveTab("installed");
       onChanged?.();
     } catch (e) {
       setError(asUiError(e));
@@ -1178,6 +1188,7 @@ export function ModulesPage({
     // Dungeon Clear is part of SQUID's Playerbots (switched with it); its settings open from the SQUID card.
     return m.id !== "dungeon-clear";
   });
+  const missingModules = modules?.filter((m) => m.missing) ?? [];
   const dungeonClear = modules?.find((m) => m.id === "dungeon-clear" && m.installed && m.has_settings) ?? null;
   const selectedModule = modules?.find((m) => m.id === openSettings) ?? null;
   const selectedModuleIndex = installedModules.findIndex((m) => m.id === (openSettings === "dungeon-clear" ? "playerbots" : openSettings));
@@ -1624,6 +1635,16 @@ export function ModulesPage({
               </span>
             )}
           </div>
+
+          {missingModules.map((m) => (
+            <div key={m.id} role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
+              <span>{t("mod.missing", { name: m.name })}</span>
+              <Button size="sm" variant="primary" disabled={toggling !== null} onClick={() => void installOfficialModule(m.id)} className="h-7 px-3 text-xs">
+                {toggling === m.id && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />}
+                {toggling === m.id ? t("mod.installing") : t("mod.install")}
+              </Button>
+            </div>
+          ))}
 
           <div className="grid gap-4 sm:grid-cols-2">
             {modules === null && !error && (
@@ -2176,18 +2197,6 @@ export function ModulesPage({
               );
               const isInstalled = Boolean(matchedModule?.installed || matchedPlugin);
               const isEnabled = Boolean(matchedModule?.enabled ?? matchedPlugin?.enabled ?? false);
-              const enable = async (id: string) => {
-                try {
-                  await api.moduleSetEnabled(serverId, id, true);
-                  setChanged(true);
-                  await load();
-                  setOpenSettings(id);
-                  setActiveTab("installed");
-                  onChanged?.();
-                } catch (e) {
-                  setError(asUiError(e));
-                }
-              };
               const cat = (publicCatalog?.categories ?? []).find((c) => c.code === curatedCategory(item.id));
               return (
                 <div key={item.id} className="grid grid-cols-[minmax(0,1fr)_128px] items-center gap-3 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_176px_92px_60px_128px]">
@@ -2227,9 +2236,9 @@ export function ModulesPage({
                       </Button>
                     ) : (item.id === "tbc-content" || item.id === "wotlk-content") && !isScalingInstalled ? (
                       <span className="px-2 text-xs text-muted">{locale === "ru" ? "Нужен Content Scaling" : "Needs Content Scaling"}</span>
-                    ) : item.id === "tbc-content" || item.id === "wotlk-content" || item.id === "time-is-time" || item.id === "mod-pbc" ? (
-                      <Button size="sm" variant="primary" onClick={() => void enable(item.id)} className="h-7 px-3 text-xs">
-                        {locale === "ru" ? "Включить" : "Enable"}
+                    ) : item.isOfficial && item.id !== "custom-races" ? (
+                      <Button size="sm" variant="primary" disabled={toggling !== null} onClick={() => void installOfficialModule(item.id)} className="h-7 px-3 text-xs">
+                        {toggling === item.id ? t("mod.installing") : t("mod.install")}
                       </Button>
                     ) : item.id === "custom-races" ? (
                       // Not listed as installed: the card with the patch controls is missing, so install from here.
@@ -2402,21 +2411,12 @@ export function ModulesPage({
                         const modId = selectedCatalogModule.id;
                         setSelectedCatalogModule(null);
                         if (isOff) {
-                          try {
-                            const m = modules?.find((x) => x.id === modId);
-                            if (m && m.enabled) {
-                              setOpenSettings(m.id);
-                              setActiveTab("installed");
-                              return;
-                            }
-                            await api.moduleSetEnabled(serverId, modId, true);
-                            setChanged(true);
-                            await load();
+                          const m = modules?.find((x) => x.id === modId);
+                          if (m?.installed || modId === "custom-races") {
                             setOpenSettings(modId);
                             setActiveTab("installed");
-                            onChanged?.();
-                          } catch (e) {
-                            setError(asUiError(e));
+                          } else {
+                            void installOfficialModule(modId);
                           }
                         } else {
                           void handleBuildAndInstall(repo);
@@ -2425,9 +2425,7 @@ export function ModulesPage({
                     >
                       <Hammer className="h-3.5 w-3.5 mr-1" />
                       {selectedCatalogModule.isOfficial
-                        ? locale === "ru"
-                          ? "Включить модуль"
-                          : "Enable Module"
+                        ? t(modules?.some((x) => x.id === selectedCatalogModule.id && x.installed) || selectedCatalogModule.id === "custom-races" ? "mod.settings" : "mod.install")
                         : locale === "ru"
                         ? "Перейти к сборке"
                         : "Proceed to Build"}
