@@ -1,9 +1,8 @@
 {
-  "version": "1.0.3",
+  "version": "1.0.4",
   "notes": [
-    "Plugin modules show their Remove button again",
-    "CoA Companions can be switched on for Wildcard and Reborn realms again",
-    "Modules a realm cannot run say so instead of Always on",
-    "Custom Races patch buttons are back on the module card"
+    "Switching on SQUID Playerbots installs them instead of leaving the server without bots",
+    "A module that is switched on but not installed is shown with an Install button",
+    "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules"
   ]
 }

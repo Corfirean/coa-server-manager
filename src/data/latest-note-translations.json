@@ -97,7 +97,10 @@
       "Plugin modules show their Remove button again": "У модулей-плагинов снова есть кнопка «Удалить»",
       "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions снова включаются на реалмах Wildcard и Reborn",
       "Modules a realm cannot run say so instead of Always on": "Модули, недоступные на реалме, больше не помечены «Всегда включён»",
-      "Custom Races patch buttons are back on the module card": "Кнопки патча Custom Races вернулись на карточку модуля"
+      "Custom Races patch buttons are back on the module card": "Кнопки патча Custom Races вернулись на карточку модуля",
+      "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Включение SQUID Playerbots теперь устанавливает их, а не оставляет сервер без ботов",
+      "A module that is switched on but not installed is shown with an Install button": "Включённый, но не установленный модуль виден на странице модулей с кнопкой установки",
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime и Playerbot Characters можно устанавливать и удалять, как остальные модули"
     },
     "de": {
       "The game client link points to the new community site address, coa-core.org": "Der Link zum Spielclient führt jetzt zur neuen Adresse der Community-Website, coa-core.org",
@@ -196,7 +199,10 @@
       "Plugin modules show their Remove button again": "Plugin-Module zeigen wieder ihre Schaltfläche Entfernen",
       "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions lassen sich auf Wildcard- und Reborn-Realms wieder einschalten",
       "Modules a realm cannot run say so instead of Always on": "Module, die ein Realm nicht ausführen kann, zeigen nicht mehr Immer an",
-      "Custom Races patch buttons are back on the module card": "Die Patch-Schaltflächen für Custom Races sind zurück auf der Modulkarte"
+      "Custom Races patch buttons are back on the module card": "Die Patch-Schaltflächen für Custom Races sind zurück auf der Modulkarte",
+      "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Das Einschalten von SQUID Playerbots installiert sie, statt den Server ohne Bots zu lassen",
+      "A module that is switched on but not installed is shown with an Install button": "Ein eingeschaltetes, aber nicht installiertes Modul wird mit einer Schaltfläche zum Installieren angezeigt",
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime und Playerbot Characters lassen sich wie andere Module installieren und entfernen"
     },
     "fr": {
       "The game client link points to the new community site address, coa-core.org": "Le lien vers le client du jeu mène à la nouvelle adresse du site de la communauté, coa-core.org",
@@ -295,7 +301,10 @@
       "Plugin modules show their Remove button again": "Les modules plugins affichent de nouveau leur bouton Supprimer",
       "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions peut de nouveau être activé sur les royaumes Wildcard et Reborn",
       "Modules a realm cannot run say so instead of Always on": "Les modules qu’un royaume ne peut pas exécuter ne sont plus marqués Toujours actif",
-      "Custom Races patch buttons are back on the module card": "Les boutons du patch Custom Races sont de retour sur la carte du module"
+      "Custom Races patch buttons are back on the module card": "Les boutons du patch Custom Races sont de retour sur la carte du module",
+      "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Activer SQUID Playerbots les installe désormais au lieu de laisser le serveur sans bots",
+      "A module that is switched on but not installed is shown with an Install button": "Un module activé mais non installé s’affiche avec un bouton d’installation",
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime et Playerbot Characters s’installent et se suppriment comme les autres modules"
     },
     "es": {
       "The game client link points to the new community site address, coa-core.org": "El enlace al cliente del juego apunta a la nueva dirección del sitio de la comunidad, coa-core.org",
@@ -394,7 +403,10 @@
       "Plugin modules show their Remove button again": "Los módulos plugin vuelven a mostrar su botón Eliminar",
       "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions vuelve a activarse en los reinos Wildcard y Reborn",
       "Modules a realm cannot run say so instead of Always on": "Los módulos que un reino no puede ejecutar ya no aparecen como Siempre activo",
-      "Custom Races patch buttons are back on the module card": "Los botones del parche de Custom Races vuelven a la tarjeta del módulo"
+      "Custom Races patch buttons are back on the module card": "Los botones del parche de Custom Races vuelven a la tarjeta del módulo",
+      "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Activar SQUID Playerbots ahora los instala en lugar de dejar el servidor sin bots",
+      "A module that is switched on but not installed is shown with an Install button": "Un módulo activado pero no instalado se muestra con un botón para instalarlo",
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime y Playerbot Characters se instalan y se eliminan como los demás módulos"
     },
     "zh": {
       "The game client link points to the new community site address, coa-core.org": "游戏客户端链接现指向社区网站的新地址 coa-core.org",
@@ -493,7 +505,10 @@
       "Plugin modules show their Remove button again": "插件模块重新显示“删除”按钮",
       "CoA Companions can be switched on for Wildcard and Reborn realms again": "CoA Companions 可以再次在 Wildcard 和 Reborn 服务器上启用",
       "Modules a realm cannot run say so instead of Always on": "服务器无法运行的模块不再显示“始终启用”",
-      "Custom Races patch buttons are back on the module card": "自定义种族补丁按钮回到了模块卡片上"
+      "Custom Races patch buttons are back on the module card": "自定义种族补丁按钮回到了模块卡片上",
+      "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "启用 SQUID Playerbots 时会自动安装，不再让服务器失去机器人",
+      "A module that is switched on but not installed is shown with an Install button": "已启用但未安装的模块会显示安装按钮",
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter、Auction House Bot、TimeIsTime 和 Playerbot Characters 可像其他模块一样安装和移除"
     }
   },
   "server": {
