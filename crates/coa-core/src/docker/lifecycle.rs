@@ -69,7 +69,8 @@ pub fn run_with(d: &dyn Docker, root: &Path, verb: Verb) -> Result<DriverOutcome
         }
         Verb::StartAll => start(d, root, &cfg, true, &mut log),
         Verb::StartMysql => start(d, root, &cfg, false, &mut log),
-        Verb::StopAll => stop(d, &cfg, &mut log),
+        Verb::StopAll => stop(d, &cfg, false, &mut log),
+        Verb::StopWorld => stop(d, &cfg, true, &mut log),
     };
     Ok(match result {
         Ok(()) => DriverOutcome {
@@ -719,12 +720,14 @@ fn owner_of(_root: &Path) -> Option<String> {
 
 // ------------------------------------------------------------------------------------------------------------- stop
 
-fn stop(d: &dyn Docker, cfg: &Config, log: &mut Log) -> Step<()> {
+fn stop(d: &dyn Docker, cfg: &Config, keep_database: bool, log: &mut Log) -> Step<()> {
     preflight(d, log)?;
     let n = cfg.names();
     let state = inspect(d, &[&n.db, &n.world, &n.auth])?;
     // Game servers first, the database last. The world server gets time to save every character.
-    for (name, seconds) in [(&n.world, 180u64), (&n.auth, 30), (&n.db, 60)] {
+    let order = [(&n.world, 180u64), (&n.auth, 30), (&n.db, 60)];
+    let order = if keep_database { &order[..2] } else { &order[..] };
+    for &(name, seconds) in order {
         if state.get(name).is_some_and(Container::running) {
             let t = seconds.to_string();
             let o = docker(
@@ -1468,6 +1471,36 @@ mod tests {
         sim.calls.borrow_mut().clear();
         assert!(run_with(&sim, &root, Verb::StopAll).unwrap().ok);
         assert!(sim.calls_of("stop").is_empty());
+    }
+
+    #[test]
+    fn stop_world_leaves_the_database_running() {
+        let (_d, root) = server("t1");
+        let sim = Sim::new();
+        assert!(start_all(&sim, &root).ok);
+        sim.calls.borrow_mut().clear();
+        let o = run_with(&sim, &root, Verb::StopWorld).unwrap();
+        assert!(o.ok, "{}", o.output);
+        let stops: Vec<(String, String)> = sim
+            .calls_of("stop")
+            .iter()
+            .map(|c| (c.args[3].clone(), c.args[2].clone()))
+            .collect();
+        assert_eq!(
+            stops,
+            [
+                ("coa-t1-world".into(), "180".into()),
+                ("coa-t1-auth".into(), "30".into())
+            ]
+        );
+        assert!(sim.running.borrow().contains("coa-t1-db"));
+        // Start brings the game servers back on the database that kept running.
+        sim.calls.borrow_mut().clear();
+        assert!(start_all(&sim, &root).ok);
+        assert!(!sim
+            .calls_of("run")
+            .iter()
+            .any(|c| c.args.iter().any(|a| a == "coa-t1-db")));
     }
 
     #[test]
