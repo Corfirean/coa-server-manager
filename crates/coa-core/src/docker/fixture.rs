@@ -40,6 +40,7 @@ pub(crate) fn prepare_with(d: &dyn Docker, root: &Path) -> Result<()> {
         mysql_image: MYSQL_IMAGE.into(),
         data_dir: None,
         mysql_data: Some(data.to_string_lossy().into_owned()),
+        lower_case_table_names: false,
     };
     fsx::atomic_write_json(&root.join(MARKER), &cfg)?;
 

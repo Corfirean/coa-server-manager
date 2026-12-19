@@ -71,6 +71,10 @@ pub struct Config {
     /// validates a release (the data directory of the signed base package); an installation never sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mysql_data: Option<String>,
+    /// Fold MySQL table names to lower case on Linux (`--lower-case-table-names=1`), matching Windows MySQL.
+    /// Set only on new installs so existing data directories initialised with `0` keep working.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lower_case_table_names: bool,
 }
 
 pub(crate) struct Names {

@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Check, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { api, asUiError, type CopyReport, type InstallEnvironment, type InstallRequirements, type InstallStep, type Preflight, type ServerSummary, type UiError } from "@/lib/api";
+import { canStartInstall } from "@/lib/installReady";
 import { formatBytes } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -40,7 +41,7 @@ export function InstallServer(props: { canCancel: boolean; copyFrom?: string; on
   const [modulesOff, setModulesOff] = useState<string[]>([]);
   const [showDetails, setShowDetails] = useState(false);
   // What this computer installs. A repack (Windows) needs nothing more than a folder; Docker (Linux) also needs the game data
-  // folder and a package, and Docker itself.
+  // folder and Docker itself, and uses the default `stable-linux` channel unless a custom package is provided.
   const [env, setEnv] = useState<InstallEnvironment | null>(null);
   const [gameData, setGameData] = useState("");
   const docker = env?.flavor === "docker";
@@ -267,7 +268,21 @@ export function InstallServer(props: { canCancel: boolean; copyFrom?: string; on
       </div>}
 
       <div className="flex items-center gap-3">
-        <Button variant="primary" size="md" disabled={!pre?.ok || (docker && (!!env?.docker_problem || !gameData.trim() || !pkg.trim()))} onClick={() => void install()}>
+        <Button
+          variant="primary"
+          size="md"
+          disabled={
+            !canStartInstall({
+              preOk: !!pre?.ok,
+              docker,
+              dockerProblem: env?.docker_problem,
+              gameData,
+              pkg,
+              hasRequirements: !!req,
+            })
+          }
+          onClick={() => void install()}
+        >
           {t("install.button")}
         </Button>
         {props.canCancel && (

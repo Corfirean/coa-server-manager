@@ -529,13 +529,13 @@ function curatedCategory(id: string): string {
 function humanizeRawError(raw: string, locale: string): string {
   if (raw.includes("[NO_LOADER_FOUND]")) {
     return locale === "ru"
-      ? "В репозитории не найдена C++ точка входа Add*Scripts. Модуль не содержит исходного кода C++ для компиляции в DLL (возможно, это скрипт Lua/Eluna или чистый SQL)."
-      : "No Add*Scripts entrypoint found. This repository contains no C++ source code to build into a DLL (it may be a Lua/Eluna script or SQL-only).";
+      ? "В репозитории не найдена C++ точка входа Add*Scripts. Модуль не содержит исходного кода C++ для компиляции в динамический плагин (возможно, это скрипт Lua/Eluna или чистый SQL)."
+      : "No Add*Scripts entrypoint found. This repository contains no C++ source code to build into a dynamic plugin (it may be a Lua/Eluna script or SQL-only).";
   }
   if (raw.includes("No C++ (.cpp) source files found")) {
     return locale === "ru"
-      ? "В репозитории не найдено файлов C++ (.cpp). Модуль не может быть собран в бинарный DLL-плагин (возможно, это скрипт Lua/Eluna или клиентский аддон)."
-      : "No C++ source files (.cpp) found in repository. Module cannot be built into a dynamic DLL.";
+      ? "В репозитории не найдено файлов C++ (.cpp). Модуль не может быть собран в динамический плагин (возможно, это скрипт Lua/Eluna или клиентский аддон)."
+      : "No C++ source files (.cpp) found in repository. Module cannot be built into a dynamic plugin.";
   }
   if (raw.includes("Repository not found") || raw.includes("[REPOSITORY_NOT_FOUND]")) {
     return locale === "ru"
@@ -1615,7 +1615,9 @@ export function ModulesPage({
               <p className="text-xs text-muted">
                 {locale === "ru"
                   ? "Установленные модули и динамические плагины сервера. Включайте, выключайте и настраивайте параметры каждого модуля."
-                  : "Installed server modules and dynamic DLL plugins. Enable, disable, and configure parameters for each module."}
+                  : clang
+                    ? "Installed server modules and dynamic plugins (.so). Enable, disable, and configure parameters for each module."
+                    : "Installed server modules and dynamic DLL plugins. Enable, disable, and configure parameters for each module."}
               </p>
             </div>
             {changed && (
@@ -1676,7 +1678,7 @@ export function ModulesPage({
                           <StatusBadge status={m.status} />
                           {m.component_type === "DYNAMIC_DLL" && (
                             <span className="rounded bg-sky-500/10 text-sky-400 border border-sky-500/30 px-1.5 py-0.2 text-[10px] font-mono uppercase">
-                              DLL
+                              {clang ? ".so" : "DLL"}
                             </span>
                           )}
                           {m.component_type === "CORE_EMBEDDED" && (
