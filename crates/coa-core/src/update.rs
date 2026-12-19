@@ -442,6 +442,11 @@ pub fn plan(
                 let id = crate::plugins::module_owned_dist(root, &f.path, c).unwrap_or_default();
                 (Action::Skip, Some(format!("provided by the {id} module")))
             }
+            (ReplacePolicy::Replace | ReplacePolicy::ReplaceIfPristine, Some(c))
+                if crate::plugins::packaged_dist(root, &f.path, c) =>
+            {
+                (Action::Replace, Some("left by a removed module".into()))
+            }
             (ReplacePolicy::Replace | ReplacePolicy::ReplaceIfPristine, Some(c)) => {
                 let manager_launcher = f.path == "Scripts/manage.py"
                     && recorded.is_some_and(|hash| {
@@ -2925,6 +2930,13 @@ mod tests {
         run(&w, &env, BTreeMap::new(), None).unwrap();
         assert_eq!(read(&w, dist), built, "the module's template stays");
         assert_eq!(read(&w, "Core/worldserver.exe"), b"world-v2", "the core update applied");
+
+        // A module that was removed leaves its template behind. It came with the server, so nobody is asked about it.
+        let w = world(&[(dist, b"X.Enable = 1\n# package v2\n")], false);
+        write(&w.root, dist, built);
+        write(&w.root, "Core/prebuilt-plugins/x/mod-x.conf.dist", built);
+        run(&w, &Fake::ok(), BTreeMap::new(), None).unwrap();
+        assert_eq!(read(&w, dist), b"X.Enable = 1\n# package v2\n", "the package's template is back");
 
         // A template the owner really edited is still their decision.
         let w = world(&[(dist, b"X.Enable = 1\n# package v2\n")], false);

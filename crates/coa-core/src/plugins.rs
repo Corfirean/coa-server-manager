@@ -680,6 +680,18 @@ pub fn module_owned_dist(server: &Path, rel_path: &str, sha256: &str) -> Option<
     })
 }
 
+/// Whether a config template is the one a module of this server's package brings (arguments as in
+/// `module_owned_dist`). Removing the module leaves the template behind, and it is no edit of the owner's either.
+pub fn packaged_dist(server: &Path, rel_path: &str, sha256: &str) -> bool {
+    let rel = rel_path.replace('\\', "/");
+    let Some(name) = rel.strip_prefix("Core/configs/modules/").filter(|n| n.ends_with(".conf.dist") && !n.contains('/')) else {
+        return false;
+    };
+    fs::read_dir(server.join("Core/prebuilt-plugins")).into_iter().flatten().flatten().any(|module| {
+        fs::read(module.path().join(name)).is_ok_and(|bytes| sha256_digest(&bytes).eq_ignore_ascii_case(sha256))
+    })
+}
+
 /// Generate `Core/plugins/plugins.lock` and synchronize active files in `Core/plugins/` and `Core/configs/modules/`.
 pub fn regenerate_lockfile(server: &Path, reg: &PluginsRegistry) -> Result<()> {
     regenerate_lockfile_at(server, server, reg)
