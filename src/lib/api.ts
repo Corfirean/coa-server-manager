@@ -469,6 +469,9 @@ export interface PreviewInstallResult {
   display_name?: string;
   enabled: boolean;
   sql_applied: boolean;
+  sql_files_applied?: number;
+  sql_files_skipped?: number;
+  backup_id?: string | null;
   message: string;
   sql_plan?: any;
 }

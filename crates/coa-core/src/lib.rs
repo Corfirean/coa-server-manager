@@ -58,6 +58,7 @@ pub mod package;
 pub mod pkgsource;
 pub mod platform;
 pub mod plugin_builder;
+pub mod plugin_sql;
 pub mod plugins;
 pub mod population;
 pub mod portable;

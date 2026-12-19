@@ -1563,15 +1563,8 @@ if %errorlevel% neq 0 exit /b 103
         packaged_confs.push(c_name);
     }
 
-    // Copy SQL if any
-    let sql_files: Vec<PathBuf> = package_roots.iter().flat_map(|r| collect_files_with_ext(r, "sql")).collect();
-    let mut packaged_sqls = Vec::new();
-    for s in sql_files {
-        let s_name = s.file_name().unwrap().to_string_lossy().into_owned();
-        let dest = store_dir.join(&s_name);
-        fs::copy(&s, &dest)?;
-        packaged_sqls.push(s_name);
-    }
+    // Copy SQL preserving relative paths and build sql_manifest for real migration execution
+    let (packaged_sqls, sql_manifest) = package_sql_tree(&package_roots, &store_dir)?;
 
     // Write plugin.json manifest
     let manifest_content = serde_json::json!({
@@ -1590,6 +1583,7 @@ if %errorlevel% neq 0 exit /b 103
         "built_at_iso": chrono_now_iso(),
         "configs": packaged_confs,
         "sql_files": packaged_sqls,
+        "sql_manifest": sql_manifest,
         "verification_status": {
             "l0_static": "PASS",
             "l1_compile": "PASS",
@@ -1675,6 +1669,50 @@ fn run_linux_build(
 fn chrono_now_iso() -> String {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
     format!("{}-01-01T00:00:00Z", 1970 + now / 31536000)
+}
+
+/// Copies installable SQL files under `<store_dir>/sql/` preserving relative paths, strips UTF-8
+/// BOMs, and returns both the ordered relative paths and `PluginSqlEntry` metadata.
+fn package_sql_tree(
+    package_roots: &[&Path],
+    store_dir: &Path,
+) -> Result<(Vec<String>, Vec<crate::plugin_sql::PluginSqlEntry>)> {
+    let sql_out_root = store_dir.join("sql");
+    let mut entries = Vec::new();
+    for (tree_idx, root) in package_roots.iter().enumerate() {
+        for s in collect_files_with_ext(root, "sql") {
+            let rel = s
+                .strip_prefix(root)
+                .unwrap_or_else(|_| Path::new(s.file_name().unwrap()));
+            let raw_rel = rel.to_string_lossy().replace('\\', "/");
+            if !crate::plugin_sql::is_installable_sql_path(&raw_rel) {
+                continue;
+            }
+            let rel_str = if tree_idx == 0 {
+                raw_rel
+            } else {
+                format!("bundle_{}/{}", tree_idx - 1, raw_rel)
+            };
+            let dest = sql_out_root.join(&rel_str);
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let raw_bytes = fs::read(&s)?;
+            let clean_bytes = crate::plugin_sql::strip_utf8_bom(&raw_bytes);
+            fs::write(&dest, clean_bytes)?;
+            let text = String::from_utf8_lossy(clean_bytes);
+            entries.push(crate::plugin_sql::PluginSqlEntry {
+                target_schema: crate::plugin_sql::infer_target_schema(&rel_str, &text).to_string(),
+                sha256: crate::fsx::sha256_bytes(clean_bytes),
+                has_ddl: crate::plugin_sql::has_ddl_statements(&text),
+                line_count: clean_bytes.split(|&b| b == b'\n').count(),
+                rel_path: rel_str,
+            });
+        }
+    }
+    crate::plugin_sql::sort_sql_entries(&mut entries);
+    let paths = entries.iter().map(|e| e.rel_path.clone()).collect();
+    Ok((paths, entries))
 }
 
 #[cfg(test)]
@@ -2101,6 +2139,61 @@ mod tests {
         assert!(include_dirs.contains(&dest_prefix));
         assert!(include_dirs.contains(&format!("{dest_prefix}/a")));
         assert!(include_dirs.contains(&format!("{dest_prefix}/b/c")));
+    }
+
+    #[test]
+    fn package_sql_tree_preserves_layout_strips_bom_skips_uninstall_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let realm = dir.path().join("realm");
+        let src = dir.path().join("mod-test");
+        let store = realm.join(".manager/plugin-store/mod-test/1.0.0");
+        fs::create_dir_all(src.join("data/sql/db-world/base")).unwrap();
+        fs::create_dir_all(src.join("data/sql/db-world/updates")).unwrap();
+        fs::create_dir_all(src.join("data/sql/archive")).unwrap();
+        fs::create_dir_all(&store).unwrap();
+
+        let base_body = b"CREATE TABLE test_tbl (id INT);\n";
+        let mut base_with_bom = vec![0xEF, 0xBB, 0xBF];
+        base_with_bom.extend_from_slice(base_body);
+        fs::write(src.join("data/sql/db-world/base/01_init.sql"), &base_with_bom).unwrap();
+        fs::write(
+            src.join("data/sql/db-world/updates/02_seed.sql"),
+            b"INSERT INTO test_tbl VALUES (1);\n",
+        )
+        .unwrap();
+        fs::write(src.join("data/sql/db-world/uninstall.sql"), b"DROP TABLE test_tbl;\n").unwrap();
+        fs::write(src.join("data/sql/archive/old.sql"), b"SELECT 1;\n").unwrap();
+
+        let (paths, manifest) = package_sql_tree(&[src.as_path()], &store).unwrap();
+        assert_eq!(
+            paths,
+            vec![
+                "data/sql/db-world/base/01_init.sql",
+                "data/sql/db-world/updates/02_seed.sql",
+            ]
+        );
+        assert_eq!(manifest.len(), 2);
+        let written_base = fs::read(store.join("sql/data/sql/db-world/base/01_init.sql")).unwrap();
+        assert_eq!(written_base, base_body, "BOM must be stripped when packaging SQL");
+
+        fs::write(
+            store.join("plugin.json"),
+            serde_json::to_string(&serde_json::json!({
+                "id": "mod-test",
+                "version": "1.0.0",
+                "sql_files": paths,
+                "sql_manifest": manifest,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let plan = crate::plugin_sql::inspect_packaged_sql(&realm, "mod-test", "1.0.0").unwrap();
+        assert_eq!(plan.files.len(), 2);
+        assert_eq!(plan.target_schemas, vec!["world"]);
+        assert!(plan.has_ddl);
+        assert!(plan.ambiguous_files.is_empty());
+        assert_eq!(plan.files[0].sha256, crate::fsx::sha256_bytes(base_body));
     }
 
     fn copy_tree(from: &Path, to: &Path) {

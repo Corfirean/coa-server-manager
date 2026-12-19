@@ -1016,17 +1016,22 @@ export function ModulesPage({
           autoInstalled = true; // the confirmation dialog takes over; no "build succeeded" banner
         } else {
           try {
-            await api.previewInstallModule(serverId, res.module_id, res.version, false);
-            setNotification(
-              locale === "ru"
-                ? `Модуль '${res.display_name || res.module_id}' собран и установлен.`
-                : `Module '${res.display_name || res.module_id}' built and installed.`
-            );
-            closeLinkPanel();
-            await load();
-            setActiveTab("installed");
-            onChanged?.();
-            autoInstalled = true;
+            const inst = await api.previewInstallModule(serverId, res.module_id, res.version, false);
+            if (!inst.success) {
+              setShowSqlDialog(true);
+              autoInstalled = true;
+            } else {
+              setNotification(
+                locale === "ru"
+                  ? `Модуль '${res.display_name || res.module_id}' собран и установлен.`
+                  : `Module '${res.display_name || res.module_id}' built and installed.`
+              );
+              closeLinkPanel();
+              await load();
+              setActiveTab("installed");
+              onChanged?.();
+              autoInstalled = true;
+            }
           } catch {
             // keep the build result visible: "Install" stays available
           }
@@ -1108,7 +1113,6 @@ export function ModulesPage({
 
   async function performInstall(applySql: boolean) {
     if (!buildResult) return;
-    setShowSqlDialog(false);
     setInstalling(true);
     setError(null);
     try {
@@ -1118,12 +1122,18 @@ export function ModulesPage({
         buildResult.version,
         applySql
       );
+      if (!res.success) {
+        setShowSqlDialog(true);
+        return;
+      }
+      setShowSqlDialog(false);
       setNotification(res.message);
       closeLinkPanel();
       await load();
       setActiveTab("installed");
       onChanged?.();
     } catch (e) {
+      setShowSqlDialog(false);
       setError(asUiError(e));
     } finally {
       setInstalling(false);
@@ -2898,10 +2908,11 @@ export function ModulesPage({
             )}
 
             <div className="flex justify-end gap-2 pt-2 border-t border-line">
-              <Button size="sm" variant="ghost" onClick={() => setShowSqlDialog(false)}>
+              <Button size="sm" variant="ghost" onClick={() => setShowSqlDialog(false)} disabled={installing}>
                 {locale === "ru" ? "Отмена" : "Cancel"}
               </Button>
-              <Button size="sm" variant="primary" onClick={() => performInstall(true)}>
+              <Button size="sm" variant="primary" onClick={() => performInstall(true)} disabled={installing}>
+                {installing && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />}
                 {locale === "ru" ? "Подтвердить и применить SQL" : "Confirm and Apply SQL"}
               </Button>
             </div>

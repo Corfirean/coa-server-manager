@@ -36,6 +36,12 @@ pub struct PreviewInstallResult {
     pub display_name: String,
     pub enabled: bool,
     pub sql_applied: bool,
+    #[serde(default)]
+    pub sql_files_applied: usize,
+    #[serde(default)]
+    pub sql_files_skipped: usize,
+    #[serde(default)]
+    pub backup_id: Option<String>,
     pub message: String,
     pub sql_plan: Option<SqlReviewPlan>,
 }
@@ -229,7 +235,7 @@ pub fn built_package(realm_root: &Path, module_id: &str, version: &str) -> Resul
 }
 
 /// Installs a qualified build package into the realm's Plugin Store and enables it.
-/// Enforces Stop-Gate and SQL Review Gate.
+/// Enforces Stop-Gate and SQL Review Gate, executing packaged SQL migrations before enabling.
 pub fn install_qualified_module(
     realm_root: &Path,
     module_id: &str,
@@ -240,37 +246,79 @@ pub fn install_qualified_module(
     // 1. Enforce Stop-Gate
     require_server_stopped(realm_root)?;
 
-    // 2. Check SQL Review Gate
-    if let Some(plan) = sql_plan {
-        if !apply_sql && plan.total_sql_files > 0 {
-            return Ok(PreviewInstallResult {
-                success: false,
-                module_id: module_id.to_string(),
-                display_name: module_id.to_string(),
-                enabled: false,
-                sql_applied: false,
-                message: "SQL Review required before activating module. User confirmation needed.".into(),
-                sql_plan: Some(plan.clone()),
-            });
-        }
+    // 2. Check SQL Review Gate from packaged sql_manifest/sql_files (or passed SqlReviewPlan)
+    let pkg_sql = crate::plugin_sql::inspect_packaged_sql(realm_root, module_id, version).ok();
+    let total_sql = pkg_sql
+        .as_ref()
+        .map(|p| p.files.len())
+        .filter(|&n| n > 0)
+        .or_else(|| sql_plan.map(|p| p.total_sql_files))
+        .unwrap_or(0);
+
+    if !apply_sql && total_sql > 0 {
+        return Ok(PreviewInstallResult {
+            success: false,
+            module_id: module_id.to_string(),
+            display_name: module_id.to_string(),
+            enabled: false,
+            sql_applied: false,
+            sql_files_applied: 0,
+            sql_files_skipped: 0,
+            backup_id: None,
+            message: "SQL Review required before activating module. User confirmation needed.".into(),
+            sql_plan: sql_plan.cloned(),
+        });
     }
 
     // 3. Locate package in plugin store
     let (meta, dll_bytes, dist_confs) = built_package(realm_root, module_id, version)?;
     let display_name = meta.name.clone();
 
+    // 4. Execute real SQL migrations before enabling the plugin
+    let (sql_applied, sql_files_applied, sql_files_skipped, backup_id) =
+        if apply_sql && pkg_sql.as_ref().is_some_and(|p| !p.files.is_empty()) {
+            let report = crate::plugin_sql::apply_plugin_sql(realm_root, module_id, version, true)?;
+            let applied = report.applied_files.len();
+            let skipped = report.skipped_files.len();
+            (applied > 0, applied, skipped, report.backup_id)
+        } else {
+            (false, 0, 0, None)
+        };
+
     let dist_confs_ref: Vec<(String, &[u8])> = dist_confs.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
 
-    // 4. Execute transactional install into store & enable in plugins.lock
+    // 5. Execute transactional install into store & enable in plugins.lock
     install(realm_root, meta, &dll_bytes, None, &dist_confs_ref, true)?;
+
+    let message = match (sql_files_applied, sql_files_skipped) {
+        (0, 0) => format!(
+            "Plugin '{}' v{} installed and enabled successfully in test realm.",
+            display_name, version
+        ),
+        (applied, 0) => format!(
+            "Plugin '{}' v{} installed and enabled ({} SQL migration(s) applied).",
+            display_name, version, applied
+        ),
+        (0, skipped) => format!(
+            "Plugin '{}' v{} installed and enabled ({} SQL migration(s) already applied).",
+            display_name, version, skipped
+        ),
+        (applied, skipped) => format!(
+            "Plugin '{}' v{} installed and enabled ({} SQL migration(s) applied, {} already applied).",
+            display_name, version, applied, skipped
+        ),
+    };
 
     Ok(PreviewInstallResult {
         success: true,
         module_id: module_id.to_string(),
-        display_name: display_name.clone(),
+        display_name,
         enabled: true,
-        sql_applied: apply_sql,
-        message: format!("Plugin '{}' v{} installed and enabled successfully in test realm.", display_name, version),
+        sql_applied,
+        sql_files_applied,
+        sql_files_skipped,
+        backup_id,
+        message,
         sql_plan: None,
     })
 }
@@ -324,5 +372,68 @@ mod tests {
         assert_eq!(got_bytes, bytes);
         assert_eq!(confs.len(), 1);
         assert_eq!(confs[0].0, "npc_buffer.conf.dist");
+    }
+
+    #[test]
+    fn install_qualified_module_reports_sql_applied_false_when_no_sql_packaged() {
+        let dir = tempfile::tempdir().unwrap();
+        let realm = dir.path();
+        let store = realm.join(".manager/plugin-store/no-sql-mod/1.0.0");
+        fs::create_dir_all(&store).unwrap();
+        let artifact = crate::plugins::artifact_name("no-sql-mod");
+        fs::write(store.join(&artifact), b"fake-plugin-binary").unwrap();
+        fs::write(
+            store.join("plugin.json"),
+            r#"{"id":"no-sql-mod","display_name":"No SQL Mod","version":"1.0.0"}"#,
+        )
+        .unwrap();
+
+        let res = install_qualified_module(realm, "no-sql-mod", "1.0.0", true, None).unwrap();
+        assert!(res.success);
+        assert!(!res.sql_applied, "must never report sql_applied=true when no SQL was packaged");
+        assert_eq!(res.sql_files_applied, 0);
+        assert_eq!(res.sql_files_skipped, 0);
+        assert!(res.backup_id.is_none());
+    }
+
+    #[test]
+    fn install_qualified_module_blocks_without_confirmation_when_packaged_sql_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let realm = dir.path();
+        let store = realm.join(".manager/plugin-store/with-sql-mod/1.0.0");
+        let sql_dir = store.join("sql/data/sql/db-world");
+        fs::create_dir_all(&sql_dir).unwrap();
+        let artifact = crate::plugins::artifact_name("with-sql-mod");
+        fs::write(store.join(&artifact), b"fake-plugin-binary").unwrap();
+        let sql = b"REPLACE INTO `creature_template` (`entry`) VALUES (190010);\n";
+        fs::write(sql_dir.join("npc.sql"), sql).unwrap();
+        fs::write(
+            store.join("plugin.json"),
+            serde_json::to_string(&serde_json::json!({
+                "id": "with-sql-mod",
+                "display_name": "With SQL Mod",
+                "version": "1.0.0",
+                "sql_files": ["data/sql/db-world/npc.sql"],
+                "sql_manifest": [{
+                    "rel_path": "data/sql/db-world/npc.sql",
+                    "target_schema": "world",
+                    "sha256": crate::fsx::sha256_bytes(sql),
+                    "has_ddl": false,
+                    "line_count": 1
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let res = install_qualified_module(realm, "with-sql-mod", "1.0.0", false, None).unwrap();
+        assert!(!res.success, "must block unconfirmed install when packaged SQL exists");
+        assert!(!res.enabled);
+        assert!(!res.sql_applied);
+        let reg = load_registry(realm).unwrap();
+        assert!(
+            !reg.plugins.contains_key("with-sql-mod"),
+            "module must not be installed into plugins.json before SQL confirmation"
+        );
     }
 }

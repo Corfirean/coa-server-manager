@@ -1998,16 +1998,15 @@ fn audit_sql_file(
     sql_files: &mut Vec<SqlFileAudit>,
     findings: &mut Vec<CompatibilityFinding>,
 ) {
-    let lower = rel_path.to_lowercase();
-    let target = if lower.contains("world") || lower.contains("db-world") || lower.contains("world/") {
-        "world"
-    } else if lower.contains("character") || lower.contains("db-characters") || lower.contains("characters/") {
-        "characters"
-    } else if lower.contains("auth") || lower.contains("db-auth") || lower.contains("auth/") {
-        "auth"
-    } else {
-        "unspecified"
-    };
+    if !crate::plugin_sql::is_installable_sql_path(rel_path) {
+        return;
+    }
+
+    let raw_bytes = fs::read(abs_path).ok();
+    let content = raw_bytes
+        .as_deref()
+        .map(|b| String::from_utf8_lossy(crate::plugin_sql::strip_utf8_bom(b)).into_owned());
+    let target = crate::plugin_sql::infer_target_schema(rel_path, content.as_deref().unwrap_or(""));
 
     if target == "unspecified" {
         findings.push(CompatibilityFinding {
@@ -2029,7 +2028,7 @@ fn audit_sql_file(
     let mut has_delete = false;
     let mut line_count = 0;
 
-    if let Ok(content) = fs::read_to_string(abs_path) {
+    if let Some(content) = content {
         line_count = content.lines().count();
         for line in content.lines() {
             let upper = line.trim().to_uppercase();
