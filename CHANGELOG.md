@@ -8,6 +8,14 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 1.0.4 — 2026-12-19
+
+- A module that is switched on but not installed is shown with an Install button.
+- NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules.
+- Switching on SQUID Playerbots installs them instead of leaving the server without bots.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.4) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v1.0.3...v1.0.4)
+
 ## 1.0.3 — 2026-12-18
 
 - CoA Companions can be switched on for Wildcard and Reborn realms again.

@@ -235,7 +235,10 @@
     "Corfirean/coa-server-manager:20261218-custom-races-patch-install.md",
     "Corfirean/coa-server-manager:20261218-plugin-registry-sdk-folder.md",
     "Corfirean/coa-server-manager:20261218-races-patch-card-buttons.md",
-    "Corfirean/coa-server-manager:20261218-unavailable-module-label.md"
+    "Corfirean/coa-server-manager:20261218-unavailable-module-label.md",
+    "Corfirean/coa-server-manager:20261219-missing-module-notice.md",
+    "Corfirean/coa-server-manager:20261219-modules-can-be-removed.md",
+    "Corfirean/coa-server-manager:20261219-modules-install-when-switched-on.md"
   ],
   "releases": [
     {
@@ -1156,6 +1159,19 @@
       ],
       "commit": "f4554bf53cd4498400bdc0d4ae4e04b058c29b08",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.2...v1.0.3"
+    },
+    {
+      "tag": "v1.0.4",
+      "version": "1.0.4",
+      "date": "2026-12-19",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.4",
+      "notes": [
+        "A module that is switched on but not installed is shown with an Install button",
+        "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules",
+        "Switching on SQUID Playerbots installs them instead of leaving the server without bots"
+      ],
+      "commit": "022bd1907459d9a6b481ad2da14f71938d902774",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.3...v1.0.4"
     }
   ]
 }
