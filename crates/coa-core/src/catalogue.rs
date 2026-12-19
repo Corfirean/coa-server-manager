@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -30,6 +30,30 @@ const READ_TIMEOUT_SECS: u64 = 25;
 
 static CATALOGUE_LOCK: Mutex<()> = Mutex::new(());
 static EMBEDDED_OVERLAY_JSON: &str = include_str!("coa-modules-overlay.json");
+static EMBEDDED_SWEEP_INDEX_JSON: &str = include_str!("coa-sweep-index.json");
+
+#[derive(Debug, Clone, Deserialize)]
+struct SweepEntry {
+    status: String,
+    #[serde(default)]
+    seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SweepDocument {
+    #[serde(default)]
+    entries: BTreeMap<String, SweepEntry>,
+}
+
+static SWEEP_INDEX: OnceLock<BTreeMap<String, SweepEntry>> = OnceLock::new();
+
+fn sweep_index() -> &'static BTreeMap<String, SweepEntry> {
+    SWEEP_INDEX.get_or_init(|| {
+        serde_json::from_str::<SweepDocument>(EMBEDDED_SWEEP_INDEX_JSON)
+            .map(|d| d.entries)
+            .unwrap_or_default()
+    })
+}
 
 // ---------------------------------------------------------------------------
 // External Data Models (matching official AzerothCore JSON)
@@ -173,6 +197,12 @@ pub struct PublicCatalogueItem {
     /// Functional category code (see `coa-module-categories.json`); "other" when nothing fits.
     #[serde(default)]
     pub category: String,
+    /// Build compatibility classification from the local SDK sweep index (`buildable`, `needs_squid`, etc.).
+    #[serde(default)]
+    pub build_compat: String,
+    /// Estimated build time in seconds measured by the SDK sweep index, if available.
+    #[serde(default)]
+    pub est_build_seconds: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -272,6 +302,12 @@ fn finalize(items: Vec<PublicCatalogueItem>, overlay: &CoaOverlayDocument) -> Ve
                 }
             }
             i.category = categorize(&slug, &i.name, &i.description, &i.topics);
+            if let Some(sweep) = sweep_index().get(&slug) {
+                i.build_compat = sweep.status.clone();
+                i.est_build_seconds = sweep.seconds;
+            } else if i.build_compat.is_empty() {
+                i.build_compat = "unknown".into();
+            }
             i
         })
         .collect()
@@ -317,6 +353,7 @@ pub fn repo_last_push(cache_file: &Path, repos: &[String]) -> Result<BTreeMap<St
         .build()
         .map_err(|e| Error::Invalid(e.to_string()))?;
     let mut out = BTreeMap::new();
+    let mut dirty = false;
     for repo in repos.iter().map(|r| r.trim().to_ascii_lowercase()).filter(|r| valid(r)) {
         if let Some(v) = cache.pushed.get(&repo) {
             out.insert(repo, Some(v.clone()));
@@ -334,13 +371,16 @@ pub fn repo_last_push(cache_file: &Path, repos: &[String]) -> Result<BTreeMap<St
             .and_then(|v| v.get("pushed_at")?.as_str().map(str::to_string));
         if let Some(p) = &pushed {
             cache.pushed.insert(repo.clone(), p.clone());
+            dirty = true;
         }
         out.insert(repo, pushed);
     }
-    if let Some(dir) = cache_file.parent() {
-        let _ = fs::create_dir_all(dir);
+    if dirty {
+        if let Some(dir) = cache_file.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        let _ = fsx::atomic_write_json(cache_file, &cache);
     }
-    let _ = fsx::atomic_write_json(cache_file, &cache);
     Ok(out)
 }
 
@@ -543,6 +583,8 @@ pub fn normalize_catalogue(
             conflict_reason: reason,
             is_coa_recommended: is_rec,
             category: String::new(),
+            build_compat: "unknown".into(),
+            est_build_seconds: None,
         });
     }
 
@@ -599,11 +641,18 @@ pub fn fetch_or_load_catalogue(
 
     let now_ts = Utc::now().timestamp();
 
-    // 1. Check if disk cache exists and is fresh
+    // 1. Check if disk cache exists and is fresh (checking both embedded timestamp and file mtime)
     if !force_refresh && cache_file.is_file() {
+        let mtime_ts = fs::metadata(&cache_file)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         if let Ok(content) = fs::read_to_string(&cache_file) {
             if let Ok(cached) = serde_json::from_str::<CachedDocument>(&content) {
-                let age = now_ts - cached.timestamp;
+                let effective_ts = cached.timestamp.max(mtime_ts);
+                let age = now_ts - effective_ts;
                 if age < DEFAULT_CACHE_TTL_SECS && !cached.items.is_empty() {
                     return Ok(respond(cached.items, &overlay, cached.cached_at, false, cached.etag));
                 }
@@ -635,15 +684,23 @@ pub fn fetch_or_load_catalogue(
         Ok(response) => {
             let status = response.status();
 
-            // 2.1 Handle 304 Not Modified
+            // 2.1 Handle 304 Not Modified — touch file mtime instead of rewriting ~500 KB JSON on SSD
             if status == reqwest::StatusCode::NOT_MODIFIED {
                 if cache_file.is_file() {
                     if let Ok(content) = fs::read_to_string(&cache_file) {
-                        if let Ok(mut cached) = serde_json::from_str::<CachedDocument>(&content) {
-                            cached.timestamp = now_ts;
-                            cached.cached_at = Utc::now().to_rfc3339();
-                            let _ = fsx::atomic_write_json(&cache_file, &cached);
-                            return Ok(respond(cached.items, &overlay, cached.cached_at, false, cached.etag));
+                        if let Ok(cached) = serde_json::from_str::<CachedDocument>(&content) {
+                            let touched = fs::OpenOptions::new()
+                                .write(true)
+                                .open(&cache_file)
+                                .and_then(|f| f.set_modified(std::time::SystemTime::now()))
+                                .is_ok();
+                            if !touched {
+                                let mut updated = cached.clone();
+                                updated.timestamp = now_ts;
+                                updated.cached_at = Utc::now().to_rfc3339();
+                                let _ = fsx::atomic_write_json(&cache_file, &updated);
+                            }
+                            return Ok(respond(cached.items, &overlay, Utc::now().to_rfc3339(), false, cached.etag));
                         }
                     }
                 }
@@ -912,6 +969,8 @@ mod tests {
                 conflict_reason: None,
                 is_coa_recommended: false,
                 category: String::new(),
+                build_compat: "unknown".into(),
+                est_build_seconds: None,
             }
         ];
 
@@ -961,6 +1020,8 @@ mod tests {
             conflict_reason: Some("stale".into()),
             is_coa_recommended: true,
             category: String::new(),
+            build_compat: "unknown".into(),
+            est_build_seconds: None,
         }
     }
 
@@ -988,5 +1049,17 @@ mod tests {
         assert_eq!(categorize("x/mod-maintain", "mod-maintain", "Maintains things", &[]), "other");
         assert_eq!(categorize("x/mod-nothing", "mod-nothing", "", &["azerothcore-module".to_string(), "wotlk".to_string()]), "other");
         assert!(categories().iter().any(|c| c.code == "other"));
+    }
+
+    #[test]
+    fn sweep_index_attaches_build_compatibility_metadata() {
+        assert!(!sweep_index().is_empty(), "embedded sweep index should not be empty");
+        let overlay = load_coa_overlay(None);
+        let out = finalize(
+            vec![item("azerothcore/mod-transmog", "mod-transmog", "Transmog", &[])],
+            &overlay,
+        );
+        assert_eq!(out[0].build_compat, "buildable");
+        assert!(out[0].est_build_seconds.is_some());
     }
 }

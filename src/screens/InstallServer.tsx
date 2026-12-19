@@ -44,6 +44,7 @@ export function InstallServer(props: { canCancel: boolean; copyFrom?: string; on
   // folder and Docker itself, and uses the default `stable-linux` channel unless a custom package is provided.
   const [env, setEnv] = useState<InstallEnvironment | null>(null);
   const [gameData, setGameData] = useState("");
+  const [assignFreePorts, setAssignFreePorts] = useState(true);
   const docker = env?.flavor === "docker";
 
   function loadEnvironment(first: boolean) {
@@ -94,7 +95,7 @@ export function InstallServer(props: { canCancel: boolean; copyFrom?: string; on
     setPhase("installing");
     setStep({ step: "Preparing your server", percent: 0, detail: null });
     try {
-      const { preview_core_error, modules_off, copied, ...s } = await api.installNew(dest, copyFrom ? undefined : pkg.trim() || undefined, docker ? gameData.trim() : undefined, copyFrom);
+      const { preview_core_error, modules_off, copied, ...s } = await api.installNew(dest, copyFrom ? undefined : pkg.trim() || undefined, docker ? gameData.trim() : undefined, copyFrom, copyFrom ? assignFreePorts : undefined);
       setInstalled(s);
       setCopied(copied);
       setClassicCore(preview_core_error);
@@ -266,6 +267,21 @@ export function InstallServer(props: { canCancel: boolean; copyFrom?: string; on
           </div>
         )}
       </div>}
+
+      {!docker && copyFrom && (
+        <label className="flex items-start gap-2.5 rounded-md border border-line bg-card/60 p-3 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={assignFreePorts}
+            onChange={(e) => setAssignFreePorts(e.target.checked)}
+            className="mt-0.5 accent-gold"
+          />
+          <span>
+            <span className="block font-medium text-ink">{t("install.copy.assignFreePorts")}</span>
+            <span className="mt-0.5 block text-xs text-muted">{t("install.copy.assignFreePortsHint")}</span>
+          </span>
+        </label>
+      )}
 
       <div className="flex items-center gap-3">
         <Button

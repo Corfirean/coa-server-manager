@@ -8,6 +8,78 @@ pub struct Graphics {
     pub enhancements_disabled: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DxvkStatus {
+    pub vulkan_available: bool,
+    pub vulkan_api_version: Option<String>,
+    pub dxvk_present: bool,
+    pub dxvk_disabled: bool,
+    pub enhancements_present: bool,
+    pub enhancements_disabled: bool,
+}
+
+#[cfg(windows)]
+fn probe_vulkan() -> (bool, Option<String>) {
+    use std::ffi::c_void;
+    type HModule = *mut c_void;
+    type FarProc = *const c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const u8) -> HModule;
+        fn GetProcAddress(h_module: HModule, lp_proc_name: *const u8) -> FarProc;
+        fn FreeLibrary(h_lib_module: HModule) -> i32;
+    }
+
+    unsafe {
+        let hmod = LoadLibraryA(b"vulkan-1.dll\0".as_ptr());
+        if hmod.is_null() {
+            return (false, None);
+        }
+        let enum_ver_ptr = GetProcAddress(hmod, b"vkEnumerateInstanceVersion\0".as_ptr());
+        let create_inst_ptr = GetProcAddress(hmod, b"vkCreateInstance\0".as_ptr());
+        let res = if !enum_ver_ptr.is_null() {
+            let f: extern "system" fn(*mut u32) -> i32 = std::mem::transmute(enum_ver_ptr);
+            let mut ver: u32 = 0;
+            if f(&mut ver) == 0 && ver != 0 {
+                let major = (ver >> 22) & 0x7f;
+                let minor = (ver >> 12) & 0x3ff;
+                let patch = ver & 0xfff;
+                (true, Some(format!("{major}.{minor}.{patch}")))
+            } else {
+                (!create_inst_ptr.is_null(), create_inst_ptr.is_null().then_some(String::new()).and(None).or_else(|| (!create_inst_ptr.is_null()).then(|| "1.0".to_string())))
+            }
+        } else if !create_inst_ptr.is_null() {
+            (true, Some("1.0".to_string()))
+        } else {
+            (false, None)
+        };
+        FreeLibrary(hmod);
+        res
+    }
+}
+
+#[cfg(not(windows))]
+fn probe_vulkan() -> (bool, Option<String>) {
+    (false, None)
+}
+
+pub fn dxvk_status(client: &Path) -> Result<DxvkStatus> {
+    let state = status(client)?;
+    let (vulkan_available, vulkan_api_version) = probe_vulkan();
+    let dxvk_present =
+        client.join("d3d9.dll").is_file() || client.join("d3d9.dll.DISABLED").is_file();
+    let enhancements_present =
+        client.join("dxgi.dll").is_file() || client.join("dxgi.dll.DISABLED").is_file();
+    Ok(DxvkStatus {
+        vulkan_available,
+        vulkan_api_version,
+        dxvk_present,
+        dxvk_disabled: state.dxvk_disabled,
+        enhancements_present,
+        enhancements_disabled: state.enhancements_disabled,
+    })
+}
+
 fn preferences(client: &Path) -> Result<Option<Graphics>> {
     match fs::read(client.join(".coa-manager/graphics.json")) {
         Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
@@ -130,5 +202,18 @@ mod tests {
         fs::write(root.join("dxgi.dll.DISABLED"), b"launcher disabled").unwrap();
         assert!(disabled(root, "dxgi.dll").unwrap());
         assert!(!disabled(root, "Data/d3d9.dll").unwrap());
+    }
+
+    #[test]
+    fn dxvk_status_reports_presence_and_disabled_flags() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("d3d9.dll"), b"dxvk").unwrap();
+        fs::write(root.join("dxgi.dll.DISABLED"), b"dxgi").unwrap();
+        let st = dxvk_status(root).unwrap();
+        assert!(st.dxvk_present);
+        assert!(!st.dxvk_disabled);
+        assert!(st.enhancements_present);
+        assert!(st.enhancements_disabled);
     }
 }

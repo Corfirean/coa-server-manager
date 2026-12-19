@@ -1,4 +1,4 @@
-//! Real SQL migration planner and executor for dynamic plugins.
+//! Real SQL migration planner, previewer, and executor for dynamic and SQL-only plugins.
 //!
 //! Preserves relative SQL directory layout, infers target schemas (`world`, `characters`, `auth`,
 //! `playerbots`), enforces `coa_manager_migrations` ledger idempotency and checksum verification,
@@ -19,6 +19,7 @@ use crate::migrations::{looks_destructive, LedgerRow, Status, Store};
 use crate::plugins;
 
 const UTF8_BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
+const MAX_PREVIEW_BYTES: usize = 128 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PluginSqlEntry {
@@ -300,6 +301,28 @@ pub fn inspect_packaged_sql(
     Ok(plan)
 }
 
+/// Returns a bounded preview of a packaged SQL file (works for both `sql/` tree and legacy flat layout).
+pub fn read_packaged_sql_preview(
+    realm_root: &Path,
+    module_id: &str,
+    version: &str,
+    rel_path: &str,
+) -> Result<String> {
+    let (_, sql_root) = inspect_packaged_sql_with_root(realm_root, module_id, version)?;
+    let target = fsx::ensure_within(&sql_root, &fsx::safe_join(&sql_root, rel_path)?)?;
+    let raw_bytes = fs::read(&target)?;
+    let bytes = strip_utf8_bom(&raw_bytes);
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_PREVIEW_BYTES)]).into_owned();
+    if bytes.len() > MAX_PREVIEW_BYTES {
+        Ok(format!(
+            "{text}\n\n-- [Preview truncated at {} KB]",
+            MAX_PREVIEW_BYTES / 1024
+        ))
+    } else {
+        Ok(text)
+    }
+}
+
 fn find_ledger_row<'a>(
     existing: &'a [LedgerRow],
     target_schema: &str,
@@ -329,6 +352,15 @@ pub fn apply_with_store(
     sql_root: &Path,
     plan: &PluginSqlPlan,
 ) -> Result<(Vec<String>, Vec<String>, Vec<String>)> {
+    apply_with_store_progress(store, sql_root, plan, &|_, _, _, _| {})
+}
+
+pub fn apply_with_store_progress(
+    store: &dyn Store,
+    sql_root: &Path,
+    plan: &PluginSqlPlan,
+    on_progress: &dyn Fn(usize, usize, &str, &str),
+) -> Result<(Vec<String>, Vec<String>, Vec<String>)> {
     if !plan.ambiguous_files.is_empty() {
         return Err(Error::Invalid(format!(
             "Cannot apply SQL automatically: target database schema is unspecified for {}",
@@ -340,8 +372,9 @@ pub fn apply_with_store(
     let mut applied = Vec::new();
     let mut skipped = Vec::new();
     let mut schemas = BTreeSet::new();
+    let total = plan.files.len();
 
-    for entry in &plan.files {
+    for (idx, entry) in plan.files.iter().enumerate() {
         let abs_path = fsx::ensure_within(sql_root, &fsx::safe_join(sql_root, &entry.rel_path)?)?;
         let raw_bytes = fs::read(&abs_path)?;
         let clean_bytes = strip_utf8_bom(&raw_bytes);
@@ -356,6 +389,7 @@ pub fn apply_with_store(
 
         let schema = crate::db::schema_of(&entry.target_schema)?;
         let lid = ledger_id_for(&plan.module_id, &entry.rel_path);
+        on_progress(idx + 1, total, &entry.rel_path, schema);
 
         if let Some(prev) = find_ledger_row(&existing, &entry.target_schema, &lid) {
             match prev.status {
@@ -425,6 +459,18 @@ pub fn apply_plugin_sql(
     version: &str,
     create_backup: bool,
 ) -> Result<PluginSqlApplyReport> {
+    apply_plugin_sql_with_progress(realm_root, module_id, version, create_backup, &|_| {})
+}
+
+pub fn apply_plugin_sql_with_progress(
+    realm_root: &Path,
+    module_id: &str,
+    version: &str,
+    create_backup: bool,
+    on_progress: &dyn Fn(crate::preview::ModuleOperationProgress),
+) -> Result<PluginSqlApplyReport> {
+    use crate::preview::ModuleOperationProgress;
+
     plugins::require_server_stopped(realm_root)?;
     let (plan, sql_root) = inspect_packaged_sql_with_root(realm_root, module_id, version)?;
     if plan.files.is_empty() {
@@ -457,6 +503,16 @@ pub fn apply_plugin_sql(
             let backup_id = if has_pending_migrations(&existing, &plan)
                 && (create_backup || needs_destructive_backup)
             {
+                on_progress(ModuleOperationProgress {
+                    module_id: module_id.to_string(),
+                    operation: "install".to_string(),
+                    stage: "BACKING_UP".to_string(),
+                    progress_pct: 15,
+                    message: "Creating safety database backup before SQL migrations...".to_string(),
+                    detail: None,
+                    current_step: None,
+                    total_steps: None,
+                });
                 let meta = plugins::meta_dir(realm_root);
                 let kind = if plan.target_schemas.iter().any(|s| s == "world") {
                     backup::Kind::Full
@@ -469,14 +525,65 @@ pub fn apply_plugin_sql(
                     kind,
                     backup::Trigger::BeforeMigration,
                     Some(format!("Before SQL for plugin {module_id}")),
-                    &|_| {},
+                    &|msg| {
+                        on_progress(ModuleOperationProgress {
+                            module_id: module_id.to_string(),
+                            operation: "install".to_string(),
+                            stage: "BACKING_UP".to_string(),
+                            progress_pct: 30,
+                            message: "Creating safety database backup before SQL migrations...".to_string(),
+                            detail: Some(msg.to_string()),
+                            current_step: None,
+                            total_steps: None,
+                        });
+                    },
                 )?;
                 Some(point.id)
             } else {
                 None
             };
 
-            let (applied, skipped, schemas) = apply_with_store(db, &sql_root, &plan)?;
+            on_progress(ModuleOperationProgress {
+                module_id: module_id.to_string(),
+                operation: "install".to_string(),
+                stage: "APPLYING_SQL".to_string(),
+                progress_pct: 50,
+                message: "Applying SQL migrations...".to_string(),
+                detail: None,
+                current_step: Some(0),
+                total_steps: Some(plan.files.len() as u32),
+            });
+
+            let (applied, skipped, schemas) =
+                apply_with_store_progress(db, &sql_root, &plan, &|idx, total, rel_path, schema| {
+                    let pct = if total > 0 {
+                        50 + ((idx.saturating_sub(1) * 35) / total) as u32
+                    } else {
+                        50
+                    };
+                    on_progress(ModuleOperationProgress {
+                        module_id: module_id.to_string(),
+                        operation: "install".to_string(),
+                        stage: "APPLYING_SQL".to_string(),
+                        progress_pct: pct,
+                        message: format!("Applying SQL migration {idx}/{total}..."),
+                        detail: Some(format!("{rel_path} -> {schema}")),
+                        current_step: Some(idx as u32),
+                        total_steps: Some(total as u32),
+                    });
+                })?;
+
+            on_progress(ModuleOperationProgress {
+                module_id: module_id.to_string(),
+                operation: "install".to_string(),
+                stage: "APPLYING_SQL".to_string(),
+                progress_pct: 88,
+                message: "SQL migrations finished.".to_string(),
+                detail: None,
+                current_step: Some(plan.files.len() as u32),
+                total_steps: Some(plan.files.len() as u32),
+            });
+
             Ok((backup_id, applied, skipped, schemas))
         })?;
 
@@ -705,6 +812,10 @@ mod tests {
         assert_eq!(plan.files[0].target_schema, "world");
         assert_eq!(plan.files[0].sha256, fsx::sha256_bytes(body));
         assert!(plan.ambiguous_files.is_empty());
+
+        let preview = read_packaged_sql_preview(dir.path(), "npc-buffer", "1.0.0", "npc_buffer.sql").unwrap();
+        assert!(!preview.starts_with('\u{feff}'));
+        assert!(preview.contains("creature_template"));
 
         let mock = MockStore::new();
         let (applied, skipped, schemas) = apply_with_store(&mock, &sql_root, &plan).unwrap();

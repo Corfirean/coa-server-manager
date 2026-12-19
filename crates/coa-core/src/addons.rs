@@ -32,6 +32,10 @@ struct AddonFile {
     size: u64,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct Entry {
     id: String,
@@ -44,6 +48,8 @@ struct Entry {
     repo: String,
     commit: String,
     archive: String,
+    #[serde(default = "default_true")]
+    strip_root: bool,
     folders: Vec<String>,
     files: Vec<AddonFile>,
 }
@@ -206,7 +212,7 @@ fn download(transport: &dyn Transport, url: &str, dest: &Path, cancel: &Cancel) 
 fn unpack(entry: &Entry, archive: &Path, staging: &Path) -> Result<()> {
     let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)
         .map_err(|e| Error::Invalid(format!("The addon download is not a zip archive: {e}")))?;
-    // GitHub archives hold everything under one top folder (`<repo>-<commit>/`).
+    // GitHub source archives wrap everything under `<repo>-<commit>/`; release assets store addon folders at root.
     let mut by_path = BTreeMap::new();
     for index in 0..zip.len() {
         let name = zip
@@ -214,7 +220,15 @@ fn unpack(entry: &Entry, archive: &Path, staging: &Path) -> Result<()> {
             .map_err(|e| Error::Invalid(e.to_string()))?
             .name()
             .replace('\\', "/");
-        if let Some((_, inner)) = name.split_once('/') {
+        if name.ends_with('/') {
+            continue;
+        }
+        let key = if entry.strip_root {
+            name.split_once('/').map(|(_, inner)| inner)
+        } else {
+            Some(name.as_str())
+        };
+        if let Some(inner) = key {
             by_path.insert(inner.to_string(), index);
         }
     }
@@ -383,6 +397,7 @@ mod tests {
             repo: "r".into(),
             commit: "c1".into(),
             archive: "https://example.invalid/a.zip".into(),
+            strip_root: true,
             folders: vec!["TestAddon".into()],
             files: vec![AddonFile {
                 path: "TestAddon/TestAddon.toc".into(),
@@ -401,7 +416,21 @@ mod tests {
         assert_eq!(views.iter().filter(|v| v.bundled.is_some()).count(), 1, "the dev menu is shown, not installable");
         for e in &entries {
             assert_eq!(e.commit.len(), 40, "{}", e.id);
-            assert!(e.archive.starts_with("https://codeload.github.com/") && e.archive.ends_with(&e.commit));
+            if e.strip_root {
+                assert!(
+                    e.archive.starts_with("https://codeload.github.com/") && e.archive.ends_with(&e.commit),
+                    "{}",
+                    e.id
+                );
+            } else {
+                assert!(
+                    e.archive.starts_with("https://github.com/")
+                        && e.archive.contains("/releases/download/")
+                        && e.archive.ends_with(".zip"),
+                    "{}",
+                    e.id
+                );
+            }
             assert!(e.description.contains_key("en") && e.description.contains_key("ru"));
             for folder in &e.folders {
                 assert!(e.files.iter().any(|f| f.path.eq_ignore_ascii_case(&format!("{folder}/{folder}.toc"))
@@ -490,5 +519,30 @@ mod tests {
         assert!(!read_state(client.path()).contains_key("t"));
         // No leftover staging folders.
         assert!(fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".coa-addon-")));
+    }
+
+    #[test]
+    fn install_unpacks_flat_release_archive_without_root_wrapper() {
+        let client = tempfile::tempdir().unwrap();
+        let mut entry = small_entry();
+        entry.strip_root = false;
+        let payload = b"## Interface: 30300\n";
+        let make_flat_zip = |bytes: &[u8]| -> Vec<u8> {
+            let mut out = std::io::Cursor::new(Vec::new());
+            let mut zip = zip::ZipWriter::new(&mut out);
+            zip.start_file("TestAddon/TestAddon.toc", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+            zip.finish().unwrap();
+            out.into_inner()
+        };
+        let serve = Serve(make_flat_zip(payload));
+        install_entry(&serve, client.path(), &entry, &Cancel::default()).unwrap();
+        let installed_toc = addons_dir(client.path()).join("TestAddon/TestAddon.toc");
+        assert_eq!(fs::read(&installed_toc).unwrap(), payload);
+
+        let tampered = Serve(make_flat_zip(b"## Interface: 30300 tampered\n"));
+        assert!(install_entry(&tampered, client.path(), &entry, &Cancel::default()).is_err());
+        assert_eq!(fs::read(&installed_toc).unwrap(), payload);
     }
 }

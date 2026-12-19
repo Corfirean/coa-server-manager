@@ -2479,9 +2479,16 @@ mod tests {
 
     #[test]
     fn test_realm_analysis_abi_binding() {
-        let server_v03 = Path::new("C:/games/coa-work/plugin-spike/server-v03");
-        let server_legacy = Path::new("C:/games/coa-work/plugin-spike/server");
-        let test_module = Path::new("C:/games/coa-work/external-modules/mod-congrats-on-level");
+        let (Ok(v03_env), Ok(legacy_env), Ok(mod_env)) = (
+            std::env::var("COA_TEST_SPIKE_REALM"),
+            std::env::var("COA_TEST_LEGACY_REALM"),
+            std::env::var("COA_TEST_CONGRATS_MODULE"),
+        ) else {
+            return;
+        };
+        let server_v03 = Path::new(&v03_env);
+        let server_legacy = Path::new(&legacy_env);
+        let test_module = Path::new(&mod_env);
 
         if server_v03.join("worldserver.exe").is_file() && test_module.exists() {
             let res_v03 = analyze_repository_for_realm(test_module, server_v03).expect("v03 realm analysis failed");
@@ -2529,13 +2536,15 @@ mod tests {
         let local_appdata = std::env::var("LOCALAPPDATA").unwrap_or_default();
         let cached_gh = PathBuf::from(local_appdata)
             .join("CSMModulesPreview/github_cache/github/azerothcore/mod-guildhouse/0b3cc14e947a859f8a7751a10676107d6316275b");
-        let server_v03 = Path::new("C:/games/coa-work/plugin-spike/server-v03");
-        if cached_gh.exists() && server_v03.join("worldserver.exe").is_file() {
-            let report = analyze_repository_for_realm(&cached_gh, server_v03).expect("guildhouse analysis failed");
-            assert_eq!(report.classification, CompatibilityClassification::CorePatchRequired);
-            assert!(report.findings.iter().any(|f| f.rule_id == "RULE_OBJECT_LIFECYCLE_CORE_DEPENDENCY"));
-            assert_eq!(report.verification_status.l1_compile, "FAIL");
-            assert_eq!(report.verification_status.l2_link, "FAIL");
+        if let Ok(v03_env) = std::env::var("COA_TEST_SPIKE_REALM") {
+            let server_v03 = Path::new(&v03_env);
+            if cached_gh.exists() && server_v03.join("worldserver.exe").is_file() {
+                let report = analyze_repository_for_realm(&cached_gh, server_v03).expect("guildhouse analysis failed");
+                assert_eq!(report.classification, CompatibilityClassification::CorePatchRequired);
+                assert!(report.findings.iter().any(|f| f.rule_id == "RULE_OBJECT_LIFECYCLE_CORE_DEPENDENCY"));
+                assert_eq!(report.verification_status.l1_compile, "FAIL");
+                assert_eq!(report.verification_status.l2_link, "FAIL");
+            }
         }
     }
 

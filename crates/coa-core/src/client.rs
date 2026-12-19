@@ -133,6 +133,10 @@ pub struct ClientInfo {
     pub realmlists: Vec<Realmlist>,
     pub addon: AddonState,
     pub other_addons: usize,
+    #[serde(default)]
+    pub other_addon_names: Vec<String>,
+    #[serde(default)]
+    pub disk_free_bytes: Option<u64>,
 }
 
 fn find_exe(dir: &Path) -> Option<&'static str> {
@@ -227,19 +231,30 @@ pub fn detect(path: &Path, addon_package: Option<&Path>) -> Option<ClientInfo> {
             path: p.to_string_lossy().into_owned(),
         })
         .collect();
-    let other = fs::read_dir(path.join("Interface/AddOns"))
+    let mut other_addon_names: Vec<String> = fs::read_dir(path.join("Interface/AddOns"))
         .map(|rd| {
             rd.flatten()
-                .filter(|e| e.path().is_dir() && e.file_name() != ADDON_NAME)
-                .count()
+                .filter(|e| e.path().is_dir())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|name| {
+                    name != ADDON_NAME
+                        && !name.starts_with('.')
+                        && !name.starts_with("Blizzard_")
+                })
+                .collect()
         })
-        .unwrap_or(0);
+        .unwrap_or_default();
+    other_addon_names.sort_by_key(|a| a.to_ascii_lowercase());
+    let other = other_addon_names.len();
+    let disk_free_bytes = fsx::free_space(path).ok();
     Some(ClientInfo {
         path: path.to_string_lossy().into_owned(),
         executable: exe.into(),
         realmlists,
         addon: addon_state(path, addon_package),
         other_addons: other,
+        other_addon_names,
+        disk_free_bytes,
     })
 }
 
@@ -566,6 +581,20 @@ pub fn begin_realmlist_override(
             .map(|loc| client.join("Data").join(loc).join("realmlist.wtf"))
             .collect();
     }
+    if files.iter().all(|f| {
+        fs::read_to_string(f)
+            .ok()
+            .and_then(|t| parse_host(&t))
+            .as_deref()
+            == Some(host)
+    }) {
+        return Ok(RealmlistOverrideJournal {
+            client_path: client.to_path_buf(),
+            target_host: host.to_string(),
+            entries: Vec::new(),
+            created_at: chrono::Utc::now().timestamp(),
+        });
+    }
     let mut entries = Vec::new();
     for file in &files {
         let original_bytes = fs::read(file).ok();
@@ -589,6 +618,14 @@ pub fn begin_realmlist_override(
     }
 
     for file in &files {
+        if fs::read_to_string(file)
+            .ok()
+            .and_then(|t| parse_host(&t))
+            .as_deref()
+            == Some(host)
+        {
+            continue;
+        }
         let dir = file
             .parent()
             .ok_or_else(|| Error::Invalid("file has no parent".into()))?;

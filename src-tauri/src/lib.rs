@@ -1199,7 +1199,9 @@ async fn install_new(
     package: Option<String>,
     game_data: Option<String>,
     copy_from: Option<String>,
+    assign_free_ports: Option<bool>,
 ) -> std::result::Result<InstalledServer, UiError> {
+    let assign_free_ports = assign_free_ports.unwrap_or(false);
     let copy_from = copy_from.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
     if platform::flavor() == Flavor::Docker {
         if copy_from.is_some() {
@@ -1241,7 +1243,11 @@ async fn install_new(
         let root = PathBuf::from(&done.path);
         let (copied, modules_off) = match &copy_from {
             Some(old) => {
-                let report = coa_core::modular_copy::copy_data(old, &root, &|what| {
+                let report = coa_core::modular_copy::copy_data_with_options(
+                    old,
+                    &root,
+                    assign_free_ports,
+                    &|what| {
                     let _ = app.emit(
                         "install-progress",
                         serde_json::json!({ "step": "Copying the old server's data", "percent": 100, "detail": what }),
@@ -1675,15 +1681,22 @@ async fn repair_server(
 /// click on "Update": nothing updates a module on its own. The world must be stopped; settings are merged.
 #[tauri::command]
 async fn module_update(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     id: String,
     module: String,
 ) -> std::result::Result<String, UiError> {
     let root = path_of(&state, &id)?;
     let _guard = BusyGuard::acquire(&state, &id)?;
+    let app_clone = app.clone();
+    let progress_cb: std::sync::Arc<dyn Fn(coa_core::preview::ModuleOperationProgress) + Send + Sync> =
+        std::sync::Arc::new(move |ev| {
+            let _ = app_clone.emit("module_operation_progress", &ev);
+        });
     blocking(move || {
         coa_core::plugins::require_server_stopped(&root)?;
-        coa_core::rebuild::update_to_recommended(&root, &module).map_err(Error::Invalid)
+        coa_core::rebuild::update_to_recommended_with_progress(&root, &module, Some(progress_cb))
+            .map_err(Error::Invalid)
     })
     .await
 }
@@ -2632,6 +2645,22 @@ fn remote_connect(
     Ok(profile)
 }
 
+#[tauri::command]
+fn remote_save_hosts(
+    state: State<'_, AppState>,
+    hosts: Vec<coa_core::remote_client::SavedHost>,
+) -> std::result::Result<coa_core::remote_client::Profile, UiError> {
+    let job = state.client_cancel.lock().unwrap();
+    if job.is_some() {
+        return Err(Error::Invalid("Wait for the client operation to finish.".into()).into());
+    }
+    let dir = remote_dir();
+    let mut profile = coa_core::remote_client::load(&dir)?;
+    profile.saved_hosts = hosts;
+    coa_core::remote_client::save(&dir, &profile)?;
+    Ok(profile)
+}
+
 struct ClientContext {
     dir: PathBuf,
     path: Option<PathBuf>,
@@ -2722,6 +2751,55 @@ fn client_set_graphics(
         &name,
         disabled,
     )?)
+}
+
+#[tauri::command]
+fn client_dxvk_status(
+    state: State<'_, AppState>,
+    id: String,
+) -> std::result::Result<coa_core::client_graphics::DxvkStatus, UiError> {
+    Ok(coa_core::client_graphics::dxvk_status(
+        &client_context(&state, &id)?.require()?,
+    )?)
+}
+
+#[tauri::command]
+async fn client_clear_cache(
+    state: State<'_, AppState>,
+    id: String,
+) -> std::result::Result<usize, UiError> {
+    let client = client_context(&state, &id)?.require()?;
+    blocking(move || {
+        if coa_core::client::is_running(&client) {
+            return Err(Error::Invalid("Close the game before clearing the cache.".into()));
+        }
+        coa_core::client::clear_game_cache(&client)
+    })
+    .await
+}
+
+fn open_directory(path: &std::path::Path) -> std::result::Result<(), UiError> {
+    tauri_plugin_opener::open_path(path, None::<&str>)
+        .map_err(|e| Error::Invalid(e.to_string()).into())
+}
+
+#[tauri::command]
+fn client_open_folder(state: State<'_, AppState>, id: String) -> std::result::Result<(), UiError> {
+    let client = client_context(&state, &id)?.require()?;
+    open_directory(&client)
+}
+
+#[tauri::command]
+fn client_open_addons_folder(
+    state: State<'_, AppState>,
+    id: String,
+) -> std::result::Result<(), UiError> {
+    let addons = client_context(&state, &id)?
+        .require()?
+        .join("Interface")
+        .join("AddOns");
+    std::fs::create_dir_all(&addons).map_err(Error::from)?;
+    open_directory(&addons)
 }
 
 #[tauri::command]
@@ -3533,9 +3611,8 @@ async fn preview_build_module(
             }
         };
 
-        // Dungeon Clear derives from SQUID's C++ classes, so both are built into the SQUID DLL: building
-        // either one builds that DLL, with Dungeon Clear in it when it is installed in this realm. The
-        // build cache keeps SQUID's objects, so a Dungeon Clear update recompiles only its own files.
+        // Modules that derive from SQUID's C++ classes are compiled into the SQUID DLL: check both
+        // known module IDs and any module source headers that #include SQUID headers directly.
         let (module_id, _, _) = coa_core::build_engine::resolve_module_identity(&source_dir);
         let dungeon_clear_installed = {
             let dir = coa_core::plugins::modules_config_dir(&realm_root);
@@ -3551,6 +3628,15 @@ async fn preview_build_module(
             "playerbots" if dungeon_clear_installed => {
                 (source_dir, cached_catalog_tree(&cache_dir, "dungeon-clear").into_iter().collect())
             }
+            _ if module_id != "companions" && requires_squid_headers(&source_dir) => {
+                let squid = cached_catalog_tree(&cache_dir, "playerbots").ok_or_else(|| {
+                    coa_core::Error::Invalid(format!(
+                        "Module '{}' requires SQUID Playerbots headers: download or install SQUID Playerbots first.",
+                        module_id
+                    ))
+                })?;
+                (squid, vec![source_dir])
+            }
             _ => (source_dir, Vec::new()),
         };
 
@@ -3558,6 +3644,42 @@ async fn preview_build_module(
             .map_err(Into::into)
     })
     .await
+}
+
+fn requires_squid_headers(dir: &Path) -> bool {
+    let mut stack = vec![dir.to_path_buf()];
+    let mut visited = 0usize;
+    while let Some(cur) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&cur) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if !matches!(name.as_str(), ".git" | "build" | "node_modules") {
+                    stack.push(path);
+                }
+                continue;
+            }
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if !matches!(ext.to_ascii_lowercase().as_str(), "cpp" | "h" | "hpp") {
+                continue;
+            }
+            visited += 1;
+            if visited > 250 {
+                return false;
+            }
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if text.contains("Playerbots.h")
+                    || text.contains("AiPlayerbot")
+                    || text.contains("PlayerbotFactory.h")
+                    || text.contains("ChatHelper.h")
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// The newest cached source tree of a catalog module (fetched earlier by the module intake).
@@ -3573,11 +3695,16 @@ fn cached_catalog_tree(cache_dir: &std::path::Path, catalog_id: &str) -> Option<
 
 #[tauri::command]
 async fn preview_install_module(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     realm_id: String,
     module_id: String,
     version: String,
     apply_sql: bool,
+    create_backup: Option<bool>,
+    acknowledge_risk: Option<bool>,
+    source_repo: Option<String>,
+    commit_sha: Option<String>,
 ) -> std::result::Result<coa_core::preview::PreviewInstallResult, UiError> {
     if realm_id.is_empty() || realm_id.contains("..") || realm_id.contains('/') || realm_id.contains('\\') {
         return Err(UiError::from(coa_core::Error::Invalid(format!(
@@ -3587,10 +3714,25 @@ async fn preview_install_module(
     }
 
     let realm_root = path_of(&state, &realm_id)?;
+    let app_clone = app.clone();
 
     blocking(move || {
-        coa_core::preview::install_qualified_module(&realm_root, &module_id, &version, apply_sql, None)
-            .map_err(Into::into)
+        let on_progress = |ev: coa_core::preview::ModuleOperationProgress| {
+            let _ = app_clone.emit("module_operation_progress", &ev);
+        };
+        coa_core::preview::install_qualified_module_with_progress(
+            &realm_root,
+            &module_id,
+            &version,
+            apply_sql,
+            None,
+            create_backup.unwrap_or(true),
+            acknowledge_risk.unwrap_or(false),
+            source_repo.as_deref(),
+            commit_sha.as_deref(),
+            Some(&on_progress),
+        )
+        .map_err(Into::into)
     })
     .await
 }
@@ -3637,6 +3779,21 @@ async fn preview_list_installed_plugins(
     .await
 }
 
+fn redact_home_paths(text: &str) -> String {
+    let mut out = text.to_string();
+    for var in ["USERPROFILE", "HOME"] {
+        if let Ok(home) = std::env::var(var) {
+            if !home.is_empty() {
+                let fwd = home.replace('\\', "/");
+                let bwd = home.replace('/', "\\");
+                let escaped_bwd = bwd.replace('\\', "\\\\");
+                out = out.replace(&escaped_bwd, "~").replace(&bwd, "~").replace(&fwd, "~");
+            }
+        }
+    }
+    out
+}
+
 #[tauri::command]
 async fn preview_export_diagnostics(
     state: State<'_, AppState>,
@@ -3661,16 +3818,19 @@ async fn preview_export_diagnostics(
     let report = serde_json::json!({
         "app_title": "CoA Server Manager",
         "git_branch": "master",
+        "manager_version": env!("CARGO_PKG_VERSION"),
         "timestamp_utc": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs(),
         "toolchain_status": tc,
         "preview_data_dir": dir.display().to_string(),
         "registered_realms": realms,
         "active_realm_id": realm_id,
-        "security_note": "No passwords, connection strings, auth tokens or user secrets are included in this report."
+        "security_note": "No passwords, connection strings, auth tokens or home paths are included in this report."
     });
 
-    let json_str = serde_json::to_string_pretty(&report)
-        .map_err(|e| UiError::from(coa_core::Error::Invalid(e.to_string())))?;
+    let json_str = redact_home_paths(
+        &serde_json::to_string_pretty(&report)
+            .map_err(|e| UiError::from(coa_core::Error::Invalid(e.to_string())))?,
+    );
     std::fs::write(&export_path, json_str)
         .map_err(|e| UiError::from(coa_core::Error::Invalid(e.to_string())))?;
     Ok(export_path.display().to_string())
@@ -3679,6 +3839,29 @@ async fn preview_export_diagnostics(
 #[tauri::command]
 async fn modular_copy_preview(path: String) -> std::result::Result<coa_core::modular_copy::CopyPreview, UiError> {
     blocking(move || coa_core::modular_copy::preview(Path::new(&path)).map_err(Into::into)).await
+}
+
+fn read_sdk_contract_version(realm_root: &Path) -> String {
+    let Some(cmake_dir) = coa_core::build_engine::realm_sdk_cmake_dir(realm_root) else {
+        return "unknown".into();
+    };
+    let json_path = [cmake_dir.join("sdk.json"), cmake_dir.join("..").join("sdk.json")]
+        .into_iter()
+        .find(|p| p.is_file());
+    let Some(path) = json_path else {
+        return "1".into();
+    };
+    let Ok(bytes) = std::fs::read(path) else {
+        return "1".into();
+    };
+    let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return "1".into();
+    };
+    val.get("apiLevel")
+        .and_then(|v| v.as_u64())
+        .map(|n| n.to_string())
+        .or_else(|| val.get("version").and_then(|v| v.as_str()).map(str::to_string))
+        .unwrap_or_else(|| "1".into())
 }
 
 #[tauri::command]
@@ -3690,6 +3873,16 @@ async fn preview_check_updates(
     blocking(move || {
         // What the installed worldserver.exe accepts, read from the binary (its .coapl section).
         let installed_host_fp = coa_core::provenance::realm_host_fingerprint(&realm_root);
+        let meta_core = coa_core::registry::metadata_dir_for(&realm_root)
+            .ok()
+            .and_then(|d| coa_core::registry::MetaDir::open(&d).ok())
+            .map(|(_, m)| m.core)
+            .unwrap_or_default();
+        let installed_version = meta_core.version.unwrap_or_else(|| "unknown".into());
+        let installed_commit = meta_core.commit.unwrap_or_else(|| "unknown".into());
+        let sdk_contract = read_sdk_contract_version(&realm_root);
+        let default_schema = "0".to_string();
+
         let candidate_lock_path = std::env::var("COA_PREVIEW_LOCK_PATH")
             .map(std::path::PathBuf::from)
             .ok()
@@ -3706,28 +3899,28 @@ async fn preview_check_updates(
             let val: serde_json::Value = serde_json::from_str(&content)
                 .map_err(|e| coa_core::Error::Invalid(e.to_string()))?;
             coa_core::solver::HostManifest {
-                version: val.get("version").and_then(|v| v.as_str()).unwrap_or("0.7.1-preview").into(),
-                commit: val.get("core").and_then(|c| c.get("commit")).and_then(|v| v.as_str()).unwrap_or("unknown").into(),
+                version: val.get("version").and_then(|v| v.as_str()).unwrap_or(&installed_version).into(),
+                commit: val.get("core").and_then(|c| c.get("commit")).and_then(|v| v.as_str()).unwrap_or(&installed_commit).into(),
                 abi_fingerprint: val.get("sdk").and_then(|s| s.get("abi_fingerprint")).and_then(|v| v.as_str()).unwrap_or("").into(),
-                sdk_contract_version: val.get("sdk").and_then(|s| s.get("version")).and_then(|v| v.as_str()).unwrap_or("0.3.2").into(),
-                schema_version: "2026_10_28_00".into(),
+                sdk_contract_version: val.get("sdk").and_then(|s| s.get("version")).and_then(|v| v.as_str()).unwrap_or(&sdk_contract).into(),
+                schema_version: val.get("schema_version").and_then(|v| v.as_str()).unwrap_or(&default_schema).into(),
             }
         } else {
             coa_core::solver::HostManifest {
-                version: "0.7.1-preview".into(),
-                commit: "unknown".into(),
+                version: installed_version.clone(),
+                commit: installed_commit.clone(),
                 abi_fingerprint: installed_host_fp.clone().unwrap_or_default(),
-                sdk_contract_version: "0.3.2".into(),
-                schema_version: "2026_10_28_00".into(),
+                sdk_contract_version: sdk_contract.clone(),
+                schema_version: default_schema.clone(),
             }
         };
 
         let installed_host = coa_core::solver::HostManifest {
-            version: "0.7.0".into(),
-            commit: "installed_commit".into(),
+            version: installed_version.clone(),
+            commit: installed_commit,
             abi_fingerprint: installed_host_fp.clone().unwrap_or_default(),
-            sdk_contract_version: "0.3.2".into(),
-            schema_version: "2026_10_28_00".into(),
+            sdk_contract_version: sdk_contract.clone(),
+            schema_version: default_schema.clone(),
         };
 
         let modules_view = coa_core::modules::list(&realm_root);
@@ -3739,8 +3932,8 @@ async fn preview_check_updates(
                 name: m.name,
                 version: m.version.unwrap_or_else(|| "1.0.0".into()),
                 required_abi_fingerprint: coa_core::plugins::installed_plugin_fingerprint(&realm_root, &m.id),
-                required_sdk_contract: Some("0.3.2".into()),
-                min_host_version: Some("0.7.0".into()),
+                required_sdk_contract: Some(sdk_contract.clone()),
+                min_host_version: Some(installed_version.clone()),
                 dependencies: vec![],
                 conflicts: if m.id == "companions" { vec!["playerbots".into()] } else { vec![] },
                 required_schema_version: None,
@@ -3754,10 +3947,111 @@ async fn preview_check_updates(
             candidate_host: &candidate_host,
             installed_modules: &installed_modules,
             available_modules: &[],
-            current_schema_version: "2026_10_28_00",
+            current_schema_version: &default_schema,
         };
 
         Ok(coa_core::solver::solve_compatibility(&graph))
+    })
+    .await
+}
+
+#[tauri::command]
+fn preview_cancel_build() -> bool {
+    coa_core::build_engine::cancel_active_build()
+}
+
+#[tauri::command]
+fn preview_get_build_profile() -> coa_core::build_engine::BuildCpuProfile {
+    coa_core::build_engine::get_build_cpu_profile()
+}
+
+#[tauri::command]
+fn preview_set_build_profile(profile: coa_core::build_engine::BuildCpuProfile) {
+    coa_core::build_engine::set_build_cpu_profile(profile);
+}
+
+#[tauri::command]
+async fn preview_plugin_sql_plan(
+    state: State<'_, AppState>,
+    realm_id: String,
+    module_id: String,
+    version: String,
+) -> std::result::Result<coa_core::plugin_sql::PluginSqlPlan, UiError> {
+    let realm_root = path_of(&state, &realm_id)?;
+    blocking(move || {
+        coa_core::plugin_sql::inspect_packaged_sql(&realm_root, &module_id, &version)
+            .map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preview_read_plugin_sql(
+    state: State<'_, AppState>,
+    realm_id: String,
+    module_id: String,
+    version: String,
+    rel_path: String,
+) -> std::result::Result<String, UiError> {
+    let realm_root = path_of(&state, &realm_id)?;
+    blocking(move || {
+        coa_core::plugin_sql::read_packaged_sql_preview(&realm_root, &module_id, &version, &rel_path)
+            .map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preview_check_plugin_updates(
+    state: State<'_, AppState>,
+    realm_id: String,
+) -> std::result::Result<Vec<coa_core::preview::PluginUpdateStatus>, UiError> {
+    let realm_root = path_of(&state, &realm_id)?;
+    let cache_dir = data_dir().join("github_cache");
+    blocking(move || {
+        coa_core::preview::check_installed_plugin_updates(&realm_root, &cache_dir)
+            .map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preview_open_plugin_conf(
+    state: State<'_, AppState>,
+    realm_id: String,
+    conf_file: String,
+) -> std::result::Result<(), UiError> {
+    let realm_root = path_of(&state, &realm_id)?;
+    blocking(move || {
+        let conf_dir = coa_core::plugins::modules_config_dir(&realm_root);
+        let base = conf_file.strip_suffix(".dist").unwrap_or(&conf_file);
+        let active = coa_core::fsx::ensure_within(&conf_dir, &coa_core::fsx::safe_join(&conf_dir, base)?)?;
+        if !active.is_file() {
+            let dist = coa_core::fsx::ensure_within(&conf_dir, &coa_core::fsx::safe_join(&conf_dir, &format!("{base}.dist"))?)?;
+            if dist.is_file() {
+                std::fs::copy(&dist, &active)?;
+            } else {
+                return Err(coa_core::Error::Invalid(format!("Config file '{}' not found.", base)).into());
+            }
+        }
+        tauri_plugin_opener::open_path(&active, None::<&str>)
+            .map_err(|e| coa_core::Error::Invalid(e.to_string()))?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preview_acknowledge_and_enable(
+    state: State<'_, AppState>,
+    realm_id: String,
+    module_id: String,
+    commit_sha: Option<String>,
+) -> std::result::Result<(), UiError> {
+    let realm_root = path_of(&state, &realm_id)?;
+    blocking(move || {
+        coa_core::preview::acknowledge_and_enable_plugin(&realm_root, &module_id, commit_sha.as_deref())
+            .map_err(Into::into)
     })
     .await
 }
@@ -3861,6 +4155,14 @@ pub fn run() {
             preview_export_diagnostics,
             modular_copy_preview,
             preview_check_updates,
+            preview_cancel_build,
+            preview_get_build_profile,
+            preview_set_build_profile,
+            preview_plugin_sql_plan,
+            preview_read_plugin_sql,
+            preview_check_plugin_updates,
+            preview_open_plugin_conf,
+            preview_acknowledge_and_enable,
             default_install_dir,
             game_data_folder,
             set_game_data_folder,
@@ -3964,9 +4266,14 @@ pub fn run() {
             get_wildcard_archetypes,
             remote_connection,
             remote_connect,
+            remote_save_hosts,
             client_info,
             client_graphics,
             client_set_graphics,
+            client_dxvk_status,
+            client_clear_cache,
+            client_open_folder,
+            client_open_addons_folder,
             set_client,
             client_realmlist,
             client_install_addon,

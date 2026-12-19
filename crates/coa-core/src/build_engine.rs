@@ -2,29 +2,82 @@
 //!
 //! Provides isolated, deterministic, and sandboxed compilation of supported
 //! AzerothCore external modules into dynamic DLLs using MSVC, CMake, Ninja,
-//! and the CoA Plugin SDK v0.3.2.
+//! and the CoA Plugin SDK.
 //!
 //! Enforces:
 //! - Strictly controlled build recipes (never executes upstream CMakeLists.txt or arbitrary scripts)
 //! - Automatically generated C ABI adapter
-//! - Single active concurrent compilation lock
-//! - Real-time progress and MSVC diagnostics extraction
+//! - Single active concurrent compilation lock with Job Object cancellation
+//! - Real-time Ninja/MSVC streaming progress and diagnostics extraction
 //! - Output DLL qualification (PE x64, CoaPluginQuery/Init exports, ABI fingerprint matching)
-//! - Transactional packaging into CSM Plugin Store
+//! - Transactional packaging into CSM Plugin Store (including SQL-only modules)
 
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::analyzer::{generate_adapter, AdapterGenerationResult, VerificationStatus};
 use crate::error::{Error, Result};
 use crate::provenance::parse_pe_exports;
+use crate::win_job::JobHandle;
 
 static BUILD_LOCK: Mutex<()> = Mutex::new(());
+static ACTIVE_BUILD_CANCEL: AtomicBool = AtomicBool::new(false);
+static ACTIVE_BUILD_JOB: Mutex<Option<JobHandle>> = Mutex::new(None);
+static BUILD_CPU_PROFILE: AtomicU8 = AtomicU8::new(1); // 0 = Background, 1 = Balanced, 2 = Max
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BuildCpuProfile {
+    Background,
+    #[default]
+    Balanced,
+    Max,
+}
+
+impl BuildCpuProfile {
+    fn as_u8(self) -> u8 {
+        match self {
+            Self::Background => 0,
+            Self::Balanced => 1,
+            Self::Max => 2,
+        }
+    }
+
+    fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Background,
+            2 => Self::Max,
+            _ => Self::Balanced,
+        }
+    }
+}
+
+pub fn set_build_cpu_profile(profile: BuildCpuProfile) {
+    BUILD_CPU_PROFILE.store(profile.as_u8(), Ordering::SeqCst);
+}
+
+pub fn get_build_cpu_profile() -> BuildCpuProfile {
+    BuildCpuProfile::from_u8(BUILD_CPU_PROFILE.load(Ordering::SeqCst))
+}
+
+/// Request cancellation of the currently running module build and terminate its Windows Job tree.
+pub fn cancel_active_build() -> bool {
+    ACTIVE_BUILD_CANCEL.store(true, Ordering::SeqCst);
+    if let Ok(mut guard) = ACTIVE_BUILD_JOB.lock() {
+        if let Some(job) = guard.take() {
+            job.terminate();
+            return true;
+        }
+    }
+    false
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolchainStatus {
@@ -158,6 +211,12 @@ pub struct BuildProgressEvent {
     pub progress_pct: u32,
     pub message: String,
     pub log_line: Option<String>,
+    #[serde(default)]
+    pub compiled_files: Option<u32>,
+    #[serde(default)]
+    pub total_files: Option<u32>,
+    #[serde(default)]
+    pub current_file: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -178,7 +237,7 @@ pub struct BuildResult {
     pub verification_status: Option<VerificationStatus>,
 }
 
-/// Where a realm keeps the plugin SDKs of its cores: `<realm>/.manager/sdk/<first 16 hex of the host
+/// Where a realm keeps the plugin SDKs of its cores: `<realm>/.manager/sdk/<first 8 hex of the host
 /// fingerprint>/`. The full fingerprint is checked against the SDK's sdk.json; the short name keeps header
 /// paths in Ninja's dependency log under Windows' 260-character limit (beyond it Ninja cannot stat a
 /// header, treats it as changed and recompiles everything on every build).
@@ -193,33 +252,39 @@ pub fn realm_sdk_store(realm_root: &Path) -> PathBuf {
     root.join(".manager").join("sdk")
 }
 
-/// The SDK directory of one host fingerprint inside the realm's store.
+/// The SDK directory of one host fingerprint inside the realm's store (short 8-hex key).
 pub fn realm_sdk_dir(realm_root: &Path, host_fp: &str) -> PathBuf {
-    realm_sdk_store(realm_root).join(&host_fp[..host_fp.len().min(16)])
+    realm_sdk_store(realm_root).join(&host_fp[..host_fp.len().min(8)])
 }
 
 /// The cmake directory of the SDK that matches the realm's installed worldserver.exe: a plugin built with
 /// any other SDK would be rejected by this host. None when the host records no ABI or no SDK for it is
-/// installed.
+/// installed. Checks the short 8-hex path first, with a fallback to older 16-hex unpacked SDKs.
 pub fn realm_sdk_cmake_dir(realm_root: &Path) -> Option<PathBuf> {
     let host_fp = crate::provenance::realm_host_fingerprint(realm_root)?;
-    let cmake = realm_sdk_dir(realm_root, &host_fp).join("cmake");
+    let short_cmake = realm_sdk_dir(realm_root, &host_fp).join("cmake");
+    let legacy_cmake = realm_sdk_store(realm_root)
+        .join(&host_fp[..host_fp.len().min(16)])
+        .join("cmake");
     let ready = |cmake: &Path| {
         cmake.join("CoAPluginSDKConfig.cmake").is_file()
             && sdk_abi_fingerprint(cmake).ok().as_deref() == Some(host_fp.as_str())
     };
-    if ready(&cmake) {
-        return Some(cmake);
+    if ready(&short_cmake) {
+        return Some(short_cmake);
+    }
+    if legacy_cmake != short_cmake && ready(&legacy_cmake) {
+        return Some(legacy_cmake);
     }
     // The core package ships its SDK as Core/plugin-sdk.zip (or on-demand via Core/plugins/sdk-source.json);
     // unpack it once into the store.
     if let Ok(true) = unpack_bundled_sdk(realm_root, &host_fp) {
-        if ready(&cmake) {
-            return Some(cmake);
+        if ready(&short_cmake) {
+            return Some(short_cmake);
         }
     }
     match download_on_demand_sdk(realm_root, &host_fp) {
-        Ok(true) if ready(&cmake) => Some(cmake),
+        Ok(true) if ready(&short_cmake) => Some(short_cmake),
         _ => None,
     }
 }
@@ -332,7 +397,7 @@ fn unpack_sdk_zip(realm_root: &Path, zip_path: &Path, host_fp: &str) -> Result<b
         return Ok(false);
     }
     let store = realm_sdk_store(realm_root);
-    let staging = store.join(format!(".incoming-{}", &host_fp[..host_fp.len().min(16)]));
+    let staging = store.join(format!(".incoming-{}", &host_fp[..host_fp.len().min(8)]));
     if staging.exists() {
         fs::remove_dir_all(&staging)?;
     }
@@ -383,7 +448,7 @@ pub fn install_realm_sdk(realm_root: &Path, sdk_root: &Path) -> Result<PathBuf> 
         return Ok(dest);
     }
     fs::create_dir_all(&store)?;
-    let staging = store.join(format!(".incoming-{}", &host_fp[..host_fp.len().min(16)]));
+    let staging = store.join(format!(".incoming-{}", &host_fp[..host_fp.len().min(8)]));
     if staging.exists() {
         fs::remove_dir_all(&staging)?;
     }
@@ -445,11 +510,11 @@ pub fn detect_toolchain_for(realm_root: Option<&Path>) -> ToolchainStatus {
         })
         .or_else(|| realm_root.and_then(realm_sdk_cmake_dir).map(|p| p.to_string_lossy().into_owned()));
 
-    // The compiler must be the one the SDK names, to the build number: it is part of the fingerprint.
+    // Match exact cl.exe version first, then fall back to its major.minor toolset family (e.g. 19.44.*).
     let required_cl_version = sdk_dir.as_deref().and_then(|d| sdk_cl_version(Path::new(d)));
     let toolsets = msvc_toolsets(&installs);
     let chosen = match &required_cl_version {
-        Some(want) => toolsets.iter().find(|t| &t.cl_version == want),
+        Some(want) => select_matching_toolset(&toolsets, want),
         None => toolsets.iter().max_by(|a, b| version_key(&a.cl_version).cmp(&version_key(&b.cl_version))),
     };
     let (vcvars64_path, msvc_toolset, msvc_cl_version) = match std::env::var("COA_VCVARS64").ok().filter(|p| Path::new(p).is_file()) {
@@ -590,14 +655,40 @@ fn parse_cl_version(banner: &str) -> Option<String> {
         .map(|w| w.split('.').take(3).collect::<Vec<_>>().join("."))
 }
 
-/// The cl.exe version an SDK was built with, from its `compiler=MSVC-19.44.35229.0` ABI input.
+/// Select an installed MSVC toolset by exact `cl_version` first, or newest patch within the same
+/// `major.minor` family (e.g. `19.44.*`).
+fn select_matching_toolset<'a>(toolsets: &'a [MsvcToolset], want: &str) -> Option<&'a MsvcToolset> {
+    if let Some(exact) = toolsets.iter().find(|t| t.cl_version == want) {
+        return Some(exact);
+    }
+    let mut parts = want.split('.');
+    let major = parts.next()?;
+    let minor = parts.next()?;
+    let family_prefix = format!("{major}.{minor}.");
+    let family_exact = format!("{major}.{minor}");
+    toolsets
+        .iter()
+        .filter(|t| t.cl_version.starts_with(&family_prefix) || t.cl_version == family_exact)
+        .max_by(|a, b| version_key(&a.cl_version).cmp(&version_key(&b.cl_version)))
+}
+
+/// The cl.exe version or family an SDK names via `compilerFull` or `compiler=MSVC-19.44[.35229]`.
 fn sdk_cl_version(sdk_cmake_dir: &Path) -> Option<String> {
-    let path = [sdk_cmake_dir.join("sdk.json"), sdk_cmake_dir.join("..").join("sdk.json")].into_iter().find(|p| p.is_file())?;
+    let path = [sdk_cmake_dir.join("sdk.json"), sdk_cmake_dir.join("..").join("sdk.json")]
+        .into_iter()
+        .find(|p| p.is_file())?;
     let json: serde_json::Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    let compiler = json.get("abiInputs")?.as_array()?.iter()
+    if let Some(full) = json.get("compilerFull").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        return Some(full.split('.').take(3).collect::<Vec<_>>().join("."));
+    }
+    let compiler = json
+        .get("abiInputs")?
+        .as_array()?
+        .iter()
         .filter_map(|v| v.as_str())
         .find_map(|i| i.strip_prefix("compiler=MSVC-"))?;
-    Some(compiler.split('.').take(3).collect::<Vec<_>>().join("."))
+    let parts: Vec<&str> = compiler.split('.').take(3).collect();
+    Some(parts.join("."))
 }
 
 fn version_key(v: &str) -> Vec<u32> {
@@ -960,12 +1051,31 @@ fn ninja_stat_path_len(build_dir: &Path, target: &Path) -> usize {
     build_dir.as_os_str().len() + 1 + ups * 3 + rest.saturating_sub(1)
 }
 
-/// Parallel compile jobs: one per core, but no more than free RAM allows (a SQUID translation unit with
-/// /bigobj takes up to ~2.5 GB in cl.exe; running out of memory kills the build without an MSVC error).
-fn build_jobs() -> u32 {
+/// Parallel compile jobs based on hardware limits and the active CPU profile.
+fn build_jobs(profile: BuildCpuProfile) -> u32 {
     let hw = crate::population::hardware();
-    let by_ram = (hw.free_ram_gb / 2.5).floor() as u32;
-    hw.cores.min(by_ram).clamp(1, 16)
+    let by_ram = ((hw.free_ram_gb / 2.5).floor() as u32).clamp(1, 16);
+    match profile {
+        BuildCpuProfile::Background => (hw.cores / 2).clamp(1, 4).min(by_ram),
+        BuildCpuProfile::Balanced => hw.cores.saturating_sub(1).clamp(1, 12).min(by_ram),
+        BuildCpuProfile::Max => hw.cores.min(by_ram).clamp(1, 16),
+    }
+}
+
+fn parse_ninja_progress(line: &str) -> Option<(u32, u32, Option<String>)> {
+    let trimmed = line.trim_start();
+    let rest = trimmed.strip_prefix('[')?;
+    let end = rest.find(']')?;
+    let header = &rest[..end];
+    let (done_s, total_s) = header.split_once('/')?;
+    let done: u32 = done_s.trim().parse().ok()?;
+    let total: u32 = total_s.trim().parse().ok()?;
+    if total == 0 || done > total {
+        return None;
+    }
+    let after = rest[end + 1..].trim();
+    let current_file = after.split_whitespace().last().map(|s| s.to_string());
+    Some((done, total, current_file))
 }
 
 /// A failure without a recognised MSVC diagnostic (out of memory, a crashed tool, a CMake error): the
@@ -1048,13 +1158,13 @@ fn parse_msvc_errors(logs: &[String]) -> Vec<BuildErrorDiagnostic> {
 
             let (explanation, resolution) = if msg.contains("Player::~Player") || msg.contains("??1Player@@") {
                 (
-                    Some("Модуль вызывает деструктор Player::~Player() на объекте игрока. В SDK v0.3.2 этот экспорт добавлен.".to_string()),
-                    Some("Обновите SDK до v0.3.2 или используйте Host PlayerServices.".to_string()),
+                    Some("Модуль вызывает деструктор Player::~Player() на объекте игрока.".to_string()),
+                    Some("Обновите Core/SDK до актуальной версии с нужными экспортами.".to_string()),
                 )
             } else if msg.contains("OnAuctionSuccessful") || msg.contains("GetAuctionHouseEntryFromHouse") {
                 (
-                    Some("Модуль использует API аукциона (AuctionHouse). В SDK v0.3.2 эти экспорты добавлены.".to_string()),
-                    Some("Обновите SDK до v0.3.2.".to_string()),
+                    Some("Модуль использует API аукциона (AuctionHouse), отсутствующее в старых версиях SDK.".to_string()),
+                    Some("Обновите Core/SDK до актуальной версии.".to_string()),
                 )
             } else if msg.contains("GameObject") || msg.contains("Creature") || msg.contains("SaveToDB") || msg.contains("DeleteFromDB") || msg.contains("AddObjectToRemoveList") || msg.contains("GetPhaseByAuras") {
                 (
@@ -1146,20 +1256,116 @@ pub fn build_module_with_bundle(
     let _lock = BUILD_LOCK.try_lock().map_err(|_| {
         Error::Invalid("Another module compilation is already in progress. Concurrent builds are restricted.".into())
     })?;
+    ACTIVE_BUILD_CANCEL.store(false, Ordering::SeqCst);
 
     let start_time = Instant::now();
     let mut all_logs = Vec::new();
+    let cb_slot = std::sync::Arc::new(Mutex::new(progress_callback));
 
-    let emit_progress = |step: &str, pct: u32, msg: &str, log: Option<&str>| {
-        if let Some(cb) = &progress_callback {
-            cb(BuildProgressEvent {
-                step: step.to_string(),
-                progress_pct: pct,
-                message: msg.to_string(),
-                log_line: log.map(|s| s.to_string()),
-            });
+    let emit_progress_detail = |step: &str,
+                                pct: u32,
+                                msg: &str,
+                                log: Option<&str>,
+                                compiled_files: Option<u32>,
+                                total_files: Option<u32>,
+                                current_file: Option<String>| {
+        if let Ok(guard) = cb_slot.lock() {
+            if let Some(cb) = guard.as_ref() {
+                cb(BuildProgressEvent {
+                    step: step.to_string(),
+                    progress_pct: pct,
+                    message: msg.to_string(),
+                    log_line: log.map(|s| s.to_string()),
+                    compiled_files,
+                    total_files,
+                    current_file,
+                });
+            }
         }
     };
+    let emit_progress = |step: &str, pct: u32, msg: &str, log: Option<&str>| {
+        emit_progress_detail(step, pct, msg, log, None, None, None);
+    };
+
+    let (module_id, display_name, source_commit) = resolve_module_identity(module_source_dir);
+    if let Some(reason) = crate::catalogue::is_blocked_repo(&module_id) {
+        return Err(Error::Invalid(format!("[MODULE_BLOCKED] Module '{}' is blocked by CoA project policy: {}", module_id, reason)));
+    }
+    let raw_module_name = module_source_dir.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| module_id.clone());
+
+    // Fast path: SQL-only / config-only modules (zero .cpp sources) do not require MSVC or a DLL build.
+    if bundled.is_empty() && collect_files_with_ext(module_source_dir, "cpp").is_empty() {
+        let sql_found = collect_files_with_ext(module_source_dir, "sql");
+        let dist_found: Vec<PathBuf> = collect_files_with_ext(module_source_dir, "dist")
+            .into_iter()
+            .filter(|c| {
+                c.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| crate::plugins::is_deployable_config(&module_id, n))
+            })
+            .collect();
+        if sql_found.is_empty() && dist_found.is_empty() {
+            return Err(Error::Invalid(format!(
+                "No C++ (.cpp), SQL (.sql), or config (.dist) files found in '{}'",
+                module_source_dir.display()
+            )));
+        }
+
+        emit_progress("PACKAGING", 75, "Packaging SQL-only module into CSM Plugin Store...", None);
+        let version = "1.0.0";
+        let store_dir = realm_root.join(".manager").join("plugin-store").join(&module_id).join(version);
+        fs::create_dir_all(&store_dir)?;
+        let mut packaged_confs = Vec::new();
+        let mut pkg_hasher = Sha256::new();
+        for c in dist_found {
+            let c_name = c.file_name().unwrap().to_string_lossy().into_owned();
+            let bytes = fs::read(&c)?;
+            pkg_hasher.update(c_name.as_bytes());
+            pkg_hasher.update(&bytes);
+            write_if_changed(&store_dir.join(&c_name), &bytes)?;
+            packaged_confs.push(c_name);
+        }
+        let (packaged_sqls, sql_manifest) = package_sql_tree(&[module_source_dir], &store_dir)?;
+        for entry in &sql_manifest {
+            pkg_hasher.update(entry.rel_path.as_bytes());
+            pkg_hasher.update(entry.sha256.as_bytes());
+        }
+        let pkg_sha256 = hex::encode(pkg_hasher.finalize());
+        let manifest_content = serde_json::json!({
+            "schema_version": "1",
+            "id": module_id,
+            "name": display_name,
+            "version": version,
+            "source_commit": source_commit,
+            "sql_only": true,
+            "sha256": pkg_sha256,
+            "built_at_iso": chrono::Utc::now().to_rfc3339(),
+            "configs": packaged_confs,
+            "sql_files": packaged_sqls,
+            "sql_manifest": sql_manifest,
+        });
+        write_if_changed(&store_dir.join("plugin.json"), serde_json::to_string_pretty(&manifest_content)?.as_bytes())?;
+        let duration = start_time.elapsed().as_secs_f64();
+        emit_progress("SUCCESS", 100, "SQL-only module packaged successfully.", None);
+        return Ok(BuildResult {
+            success: true,
+            module_id,
+            module_name: raw_module_name,
+            display_name,
+            version: version.into(),
+            source_commit,
+            package_path: Some(store_dir.to_string_lossy().into_owned()),
+            dll_path: None,
+            dll_sha256: Some(pkg_sha256),
+            abi_fingerprint: None,
+            duration_seconds: duration,
+            errors: Vec::new(),
+            log_output: vec!["Packaged as SQL-only module (no C++ compilation required).".into()],
+            verification_status: None,
+        });
+    }
 
     emit_progress("PREPARING", 5, "Checking toolchain and build environment...", None);
     let toolchain = detect_toolchain_for(Some(realm_root));
@@ -1188,13 +1394,6 @@ pub fn build_module_with_bundle(
     let ninja = toolchain.ninja_path.clone().unwrap_or_default();
     let sdk_dir = toolchain.sdk_dir.clone().unwrap();
 
-    let (module_id, display_name, source_commit) = resolve_module_identity(module_source_dir);
-    if let Some(reason) = crate::catalogue::is_blocked_repo(&module_id) {
-        return Err(Error::Invalid(format!("[MODULE_BLOCKED] Module '{}' is blocked by CoA project policy: {}", module_id, reason)));
-    }
-    let raw_module_name = module_source_dir.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| module_id.clone());
     let safe_target_name = format!("mod_{}", sanitize_module_name(&module_id));
 
     emit_progress("ANALYZING", 15, "Analyzing module architecture and entrypoint...", None);
@@ -1308,7 +1507,24 @@ pub fn build_module_with_bundle(
         for file in cpps.iter().chain(headers.iter()) {
             let rel = file.strip_prefix(tree).unwrap_or_else(|_| Path::new(file.file_name().unwrap()));
             let dest = dest_root.join(rel);
-            sync_file(file, &dest)?;
+            let rel_str = clean_path(rel);
+            let applied_shim = if let Ok(text) = fs::read_to_string(file) {
+                let (patched, notes) = crate::compat_shim::apply_staging_compat_shims(&text, &rel_str);
+                if !notes.is_empty() {
+                    for note in notes {
+                        all_logs.push(format!("[COMPAT_SHIM] {note}"));
+                    }
+                    write_if_changed(&dest, patched.as_bytes())?;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if !applied_shim {
+                sync_file(file, &dest)?;
+            }
             staged.insert(dest.clone());
             if file.extension().map(|e| e.eq_ignore_ascii_case("cpp")).unwrap_or(false) {
                 staged_cpp_paths.push(clean_cmake_path(&dest));
@@ -1327,6 +1543,37 @@ pub fn build_module_with_bundle(
     let sources_block = staged_cpp_paths.iter().map(|s| format!("  \"{}\"", s)).collect::<Vec<_>>().join("\n");
     let includes_block = include_dirs.iter().map(|s| format!("  \"{}\"", s)).collect::<Vec<_>>().join("\n");
     let cmake_sdk_path = clean_path(Path::new(&sdk_dir));
+    let has_compat_shim_header = Path::new(&sdk_dir).join("include/tp/coa_plugin_compat.h").is_file()
+        || Path::new(&sdk_dir).join("../include/tp/coa_plugin_compat.h").is_file();
+    let compat_opts = if has_compat_shim_header {
+        if msvc {
+            " /DCOA_PLUGIN_COMPAT_SHIMS /FIcoa_plugin_compat.h"
+        } else {
+            " -DCOA_PLUGIN_COMPAT_SHIMS -include coa_plugin_compat.h"
+        }
+    } else {
+        ""
+    };
+    let adapter_clean = clean_path(&adapter_path);
+    let pch_block = if staged_cpp_paths.len() >= 7 {
+        let mut c_props = format!(
+            "set_source_files_properties(\"{}\" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)\n",
+            adapter_clean
+        );
+        for src_p in &staged_cpp_paths {
+            if src_p.to_ascii_lowercase().ends_with(".c") {
+                c_props.push_str(&format!(
+                    "set_source_files_properties(\"{}\" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)\n",
+                    src_p
+                ));
+            }
+        }
+        format!(
+            "target_precompile_headers({safe_target_name} PRIVATE <Define.h> <vector> <string> <memory> <unordered_map>)\n{c_props}"
+        )
+    } else {
+        String::new()
+    };
 
     let controlled_cmake = format!(r#"cmake_minimum_required(VERSION 3.22)
 project(coa_plugin_{safe_target_name} LANGUAGES CXX)
@@ -1341,7 +1588,7 @@ find_package(CoAPluginSDK REQUIRED CONFIG PATHS "{cmake_sdk_path}")
 coa_add_plugin({safe_target_name}
 {sources_block}
 )
-target_include_directories({safe_target_name} PRIVATE
+target_include_directories({safe_target_name} AFTER PRIVATE
 {includes_block}
 )
 if(WIN32)
@@ -1354,13 +1601,18 @@ endif()
 if(MSVC)
   # /D_USE_MATH_DEFINES= (empty, identical to Define.h's): M_PI for sources that include <cmath> before
   # any core header (Dungeon Clear documents why).
-  target_compile_options({safe_target_name} PRIVATE /bigobj /D_USE_MATH_DEFINES=)
+  target_compile_options({safe_target_name} PRIVATE /bigobj /D_USE_MATH_DEFINES={compat_opts})
+else()
+  target_compile_options({safe_target_name} PRIVATE {compat_opts})
 endif()
-"#, safe_target_name = safe_target_name, cmake_sdk_path = cmake_sdk_path, sources_block = sources_block, includes_block = includes_block);
+{pch_block}
+"#, safe_target_name = safe_target_name, cmake_sdk_path = cmake_sdk_path, sources_block = sources_block, includes_block = includes_block, compat_opts = compat_opts, pch_block = pch_block);
 
     write_if_changed(&staging_dir.join("CMakeLists.txt"), controlled_cmake.as_bytes())?;
 
-    let (exit_code, stdout, stderr) = if msvc {
+    let profile = get_build_cpu_profile();
+    let jobs = build_jobs(profile);
+    let exit_code = if msvc {
         // 4. Create batch runner executing MSVC + CMake + Ninja with clean English UTF-8 output
         let launcher_arg = std::env::var("COA_COMPILER_LAUNCHER")
             .ok()
@@ -1384,51 +1636,177 @@ set "PATH={ninja_dir};%PATH%"
 "{cmake}" -G Ninja -S "{staging_dir}" -B "{build_dir}" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCoAPluginSDK_DIR="{sdk_dir}"{launcher_arg}
 if %errorlevel% neq 0 exit /b 102
 "{cmake}" --build "{build_dir}" -- -j{jobs}
-if %errorlevel% neq 0 exit /b 103
-"#, jobs = build_jobs(), vcvars64 = vcvars64, vcvars_ver = vcvars_ver, ninja_dir = ninja_dir, cmake = cmake, staging_dir = clean_path(&staging_dir), build_dir = clean_path(&build_output_dir), sdk_dir = clean_path(Path::new(&sdk_dir)), launcher_arg = launcher_arg);
+if errorlevel 1 exit /b 103
+"#, jobs = jobs, vcvars64 = vcvars64, vcvars_ver = vcvars_ver, ninja_dir = ninja_dir, cmake = cmake, staging_dir = clean_path(&staging_dir), build_dir = clean_path(&build_output_dir), sdk_dir = clean_path(Path::new(&sdk_dir)), launcher_arg = launcher_arg);
 
-        fs::write(&runner_bat, &runner_content)?;
+        write_if_changed(&runner_bat, runner_content.as_bytes())?;
+
+        if ACTIVE_BUILD_CANCEL.load(Ordering::SeqCst) {
+            return Err(Error::Invalid("[BUILD_CANCELLED] Build cancelled by user.".into()));
+        }
 
         emit_progress("COMPILING", 45, "Compiling C++ sources via MSVC Cl.exe...", None);
 
-        // 5. Execute build command silently without console popup
+        // 5. Execute build command silently with streaming Ninja/MSVC output and Job Object cancellation
         let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/c", &runner_bat.to_string_lossy()])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            let mut flags = crate::win_job::CREATE_NO_WINDOW;
+            if profile != BuildCpuProfile::Max {
+                flags |= crate::win_job::BELOW_NORMAL_PRIORITY_CLASS;
+            }
+            cmd.creation_flags(flags);
         }
-        let output = cmd
-            .args(["/c", &runner_bat.to_string_lossy()])
-            .output();
-
-        let (exit_code, stdout, stderr) = match output {
-            Ok(out) => (
-                out.status.code().unwrap_or(-1),
-                decode_msvc_output(&out.stdout),
-                decode_msvc_output(&out.stderr),
-            ),
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
             Err(e) => {
                 return Err(Error::Invalid(format!("[PROCESS_ERROR] Failed to run MSVC build runner: {}", e)));
             }
         };
-        (exit_code, stdout, stderr)
+        struct ActiveJobGuard;
+        impl Drop for ActiveJobGuard {
+            fn drop(&mut self) {
+                if let Ok(mut g) = ACTIVE_BUILD_JOB.lock() {
+                    g.take();
+                }
+            }
+        }
+        if let Some(job) = crate::win_job::attach_child_job(&child) {
+            if let Ok(mut g) = ACTIVE_BUILD_JOB.lock() {
+                *g = Some(job);
+            }
+        }
+        let _active_job_guard = ActiveJobGuard;
+        if ACTIVE_BUILD_CANCEL.load(Ordering::SeqCst) {
+            let _ = cancel_active_build();
+        }
+
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+
+        let cb_out = std::sync::Arc::clone(&cb_slot);
+        let out_handle = std::thread::spawn(move || {
+            let mut lines = Vec::new();
+            if let Some(pipe) = stdout_pipe {
+                let mut reader = BufReader::new(pipe);
+                let mut buf = Vec::new();
+                while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+                    let decoded = decode_msvc_output(&buf);
+                    buf.clear();
+                    for line in decoded.lines() {
+                        let s = line.to_string();
+                        if let Ok(guard) = cb_out.lock() {
+                            if let Some(cb) = guard.as_ref() {
+                                if let Some((done, total, cur)) = parse_ninja_progress(&s) {
+                                    let pct = 45 + ((done * 35) / total).min(35);
+                                    cb(BuildProgressEvent {
+                                        step: "COMPILING".into(),
+                                        progress_pct: pct,
+                                        message: format!("Compiling [{done}/{total}]..."),
+                                        log_line: Some(s.clone()),
+                                        compiled_files: Some(done),
+                                        total_files: Some(total),
+                                        current_file: cur,
+                                    });
+                                } else {
+                                    cb(BuildProgressEvent {
+                                        step: "COMPILING".into(),
+                                        progress_pct: 55,
+                                        message: "Building...".into(),
+                                        log_line: Some(s.clone()),
+                                        compiled_files: None,
+                                        total_files: None,
+                                        current_file: None,
+                                    });
+                                }
+                            }
+                        }
+                        lines.push(s);
+                    }
+                }
+            }
+            lines
+        });
+
+        let cb_err = std::sync::Arc::clone(&cb_slot);
+        let err_handle = std::thread::spawn(move || {
+            let mut lines = Vec::new();
+            if let Some(pipe) = stderr_pipe {
+                let mut reader = BufReader::new(pipe);
+                let mut buf = Vec::new();
+                while reader.read_until(b'\n', &mut buf).unwrap_or(0) > 0 {
+                    let decoded = decode_msvc_output(&buf);
+                    buf.clear();
+                    for line in decoded.lines() {
+                        let s = line.to_string();
+                        if let Ok(guard) = cb_err.lock() {
+                            if let Some(cb) = guard.as_ref() {
+                                cb(BuildProgressEvent {
+                                    step: "COMPILING".into(),
+                                    progress_pct: 55,
+                                    message: "Compiler output".into(),
+                                    log_line: Some(s.clone()),
+                                    compiled_files: None,
+                                    total_files: None,
+                                    current_file: None,
+                                });
+                            }
+                        }
+                        lines.push(format!("[STDERR] {}", s));
+                    }
+                }
+            }
+            lines
+        });
+
+        let code = match child.wait() {
+            Ok(st) => st.code().unwrap_or(-1),
+            Err(e) => {
+                return Err(Error::Invalid(format!("[PROCESS_ERROR] Failed waiting for MSVC build runner: {}", e)));
+            }
+        };
+        if let Ok(out_lines) = out_handle.join() {
+            all_logs.extend(out_lines);
+        }
+        if let Ok(err_lines) = err_handle.join() {
+            all_logs.extend(err_lines);
+        }
+        code
     } else {
-        run_linux_build(&toolchain, realm_root, &staging_dir, &build_output_dir, Path::new(&sdk_dir), &trees, &emit_progress)?
+        if ACTIVE_BUILD_CANCEL.load(Ordering::SeqCst) {
+            return Err(Error::Invalid("[BUILD_CANCELLED] Build cancelled by user.".into()));
+        }
+        let (code, stdout, stderr) = run_linux_build(
+            &toolchain,
+            realm_root,
+            &staging_dir,
+            &build_output_dir,
+            Path::new(&sdk_dir),
+            &trees,
+            jobs,
+            &emit_progress,
+        )?;
+        for line in stdout.lines() {
+            all_logs.push(line.to_string());
+        }
+        for line in stderr.lines() {
+            all_logs.push(format!("[STDERR] {}", line));
+        }
+        code
     };
 
-    for line in stdout.lines() {
-        all_logs.push(line.to_string());
-        emit_progress("COMPILING", 65, "Building...", Some(line));
-    }
-    for line in stderr.lines() {
-        all_logs.push(format!("[STDERR] {}", line));
-        emit_progress("COMPILING", 65, "Compiler output", Some(line));
+    if ACTIVE_BUILD_CANCEL.load(Ordering::SeqCst) {
+        let _ = fs::write(&log_path, all_logs.join("\n"));
+        emit_progress("CANCELLED", 100, "Build cancelled by user.", None);
+        return Err(Error::Invalid("[BUILD_CANCELLED] Build cancelled by user.".into()));
     }
 
     // The full log stays next to the build, so a failure can always be read afterwards.
-    let _ = fs::write(&log_path, all_logs.join("
-"));
+    let _ = fs::write(&log_path, all_logs.join("\n"));
     let expected_dll_path = build_output_dir.join(format!("{}.{}", safe_target_name, crate::plugins::PLUGIN_EXT));
     let mut errors = if msvc { parse_msvc_errors(&all_logs) } else { crate::plugin_builder::parse_clang_errors(&all_logs) };
     if (exit_code != 0 || !expected_dll_path.is_file()) && errors.is_empty() {
@@ -1568,7 +1946,7 @@ if %errorlevel% neq 0 exit /b 103
 
     // Write plugin.json manifest
     let manifest_content = serde_json::json!({
-        "schema_version": "v0.3.2",
+        "schema_version": "1",
         "id": module_id,
         "name": display_name,
         "version": version,
@@ -1580,7 +1958,7 @@ if %errorlevel% neq 0 exit /b 103
         "compiler": if msvc { toolchain.msvc_cl_version.as_deref().map(|v| format!("MSVC {v} (x64 /MD)")) } else { toolchain.compiler.clone() },
         "platform": if msvc { "windows-x86_64" } else { "linux-x86_64" },
         "builder_image": toolchain.builder_image.clone(),
-        "built_at_iso": chrono_now_iso(),
+        "built_at_iso": chrono::Utc::now().to_rfc3339(),
         "configs": packaged_confs,
         "sql_files": packaged_sqls,
         "sql_manifest": sql_manifest,
@@ -1594,7 +1972,7 @@ if %errorlevel% neq 0 exit /b 103
             "l6_teardown": "READY"
         }
     });
-    fs::write(store_dir.join("plugin.json"), serde_json::to_string_pretty(&manifest_content)?)?;
+    write_if_changed(&store_dir.join("plugin.json"), serde_json::to_string_pretty(&manifest_content)?.as_bytes())?;
     // What to rebuild from when the core changes (crate::rebuild).
     write_build_recipe(realm_root, &module_id, &BuildRecipe {
         schema: 1,
@@ -1641,10 +2019,10 @@ fn run_linux_build(
     build_dir: &Path,
     sdk_cmake_dir: &Path,
     trees: &[(PathBuf, PathBuf)],
+    jobs: u32,
     emit_progress: &dyn Fn(&str, u32, &str, Option<&str>),
 ) -> Result<(i32, String, String)> {
     use crate::plugin_builder as pb;
-    let jobs = build_jobs();
     if pb::host_toolchain_requested() {
         emit_progress("COMPILING", 45, "Compiling C++ sources with the host clang (COA_BUILDER=host)...", None);
         return pb::run_build_on_host(staging_dir, build_dir, sdk_cmake_dir, jobs);
@@ -1664,11 +2042,6 @@ fn run_linux_build(
     let args = pb::run_args(&image, &name, owner.as_deref(), staging_dir, build_dir, sdk_cmake_dir, &mounts, jobs);
     let (code, out) = pb::run_build(&docker, &args)?;
     Ok((code, out.stdout, out.stderr))
-}
-
-fn chrono_now_iso() -> String {
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
-    format!("{}-01-01T00:00:00Z", 1970 + now / 31536000)
 }
 
 /// Copies installable SQL files under `<store_dir>/sql/` preserving relative paths, strips UTF-8
@@ -1699,7 +2072,7 @@ fn package_sql_tree(
             }
             let raw_bytes = fs::read(&s)?;
             let clean_bytes = crate::plugin_sql::strip_utf8_bom(&raw_bytes);
-            fs::write(&dest, clean_bytes)?;
+            write_if_changed(&dest, clean_bytes)?;
             let text = String::from_utf8_lossy(clean_bytes);
             entries.push(crate::plugin_sql::PluginSqlEntry {
                 target_schema: crate::plugin_sql::infer_target_schema(&rel_str, &text).to_string(),
@@ -1728,7 +2101,8 @@ mod tests {
 
     #[test]
     fn test_detect_toolchain() {
-        let realm = Path::new("C:/games/coa-work/plugin-spike/server-v03");
+        let Ok(realm_env) = std::env::var("COA_TEST_SPIKE_REALM") else { return };
+        let realm = Path::new(&realm_env);
         if !realm.join("worldserver.exe").is_file() {
             return; // needs the local spike realm and its SDK (not on CI runners)
         }
@@ -1742,12 +2116,13 @@ mod tests {
 
     #[test]
     fn realm_sdk_is_chosen_by_the_host_fingerprint() {
-        let host = Path::new("C:/games/coa-work/plugin-spike/server-v03/worldserver.exe");
-        let Some(host_fp) = crate::provenance::file_abi_fingerprint(host) else { return };
+        let Ok(realm_env) = std::env::var("COA_TEST_SPIKE_REALM") else { return };
+        let host_path = Path::new(&realm_env).join("worldserver.exe");
+        let Some(host_fp) = crate::provenance::file_abi_fingerprint(&host_path) else { return };
         let tmp = tempfile::tempdir().unwrap();
         let realm = tmp.path().join("realm");
         fs::create_dir_all(realm.join("Core")).unwrap();
-        fs::copy(host, realm.join("Core/worldserver.exe")).unwrap();
+        fs::copy(&host_path, realm.join("Core/worldserver.exe")).unwrap();
         let fake_sdk = |name: &str, fp: &str| {
             let dir = tmp.path().join(name);
             fs::create_dir_all(dir.join("cmake")).unwrap();
@@ -1763,10 +2138,10 @@ mod tests {
         assert!(err.contains("SDK_HOST_MISMATCH"), "{err}");
         assert!(realm_sdk_cmake_dir(&realm).is_none());
 
-        // The SDK of this core is installed under its fingerprint and found by the toolchain.
+        // The SDK of this core is installed under its short fingerprint and found by the toolchain.
         let right = fake_sdk("right", &host_fp);
         let dest = install_realm_sdk(&realm, &right).unwrap();
-        assert_eq!(dest, realm_sdk_store(&realm).join(&host_fp[..16]));
+        assert_eq!(dest, realm_sdk_dir(&realm, &host_fp));
         assert_eq!(realm_sdk_cmake_dir(&realm), Some(dest.join("cmake")));
         if std::env::var_os("COA_PLUGIN_SDK_DIR").is_none() {
             let tc = detect_toolchain_for(Some(&realm));
@@ -1778,12 +2153,13 @@ mod tests {
     #[test]
     fn bundled_sdk_zip_is_unpacked_only_for_its_own_host() {
         use std::io::Write;
-        let host = Path::new("C:/games/coa-work/plugin-spike/server-v03/worldserver.exe");
-        let Some(host_fp) = crate::provenance::file_abi_fingerprint(host) else { return };
+        let Ok(realm_env) = std::env::var("COA_TEST_SPIKE_REALM") else { return };
+        let host_path = Path::new(&realm_env).join("worldserver.exe");
+        let Some(host_fp) = crate::provenance::file_abi_fingerprint(&host_path) else { return };
         let tmp = tempfile::tempdir().unwrap();
         let realm = tmp.path().join("realm");
         fs::create_dir_all(realm.join("Core")).unwrap();
-        fs::copy(host, realm.join("Core/worldserver.exe")).unwrap();
+        fs::copy(&host_path, realm.join("Core/worldserver.exe")).unwrap();
         let write_zip = |fp: &str| {
             let mut z = zip::ZipWriter::new(fs::File::create(realm.join("Core/plugin-sdk.zip")).unwrap());
             let opts = zip::write::SimpleFileOptions::default();
@@ -1832,7 +2208,7 @@ mod tests {
     fn realm_sdk_dir_absolutizes_relative_realm_roots() {
         let dir = realm_sdk_dir(Path::new("relative-realm"), "0123456789abcdef");
         assert!(dir.is_absolute(), "expected absolute SDK path, got {}", dir.display());
-        assert!(dir.ends_with(Path::new("relative-realm/.manager/sdk/0123456789abcdef")));
+        assert!(dir.ends_with(Path::new("relative-realm/.manager/sdk/01234567")));
     }
 
     #[test]
@@ -1875,8 +2251,14 @@ mod tests {
     #[test]
     fn test_controlled_build_cohort_t01_t04() {
         let _turn = real_build_turn();
-        let lab_dir = Path::new("C:/games/coa-work/module-compat-lab");
-        let realm_root = Path::new("C:/games/coa-work/plugin-spike/server-v03");
+        let (Ok(lab_env), Ok(realm_env)) = (
+            std::env::var("COA_TEST_LAB_DIR"),
+            std::env::var("COA_TEST_SPIKE_REALM"),
+        ) else {
+            return;
+        };
+        let lab_dir = Path::new(&lab_env);
+        let realm_root = Path::new(&realm_env);
 
         if !lab_dir.exists() || !realm_root.join("worldserver.exe").is_file() {
             return;
@@ -1917,8 +2299,14 @@ mod tests {
     #[test]
     fn test_controlled_build_ah_bot() {
         let _turn = real_build_turn();
-        let lab_dir = Path::new("C:/games/coa-work/module-compat-lab");
-        let realm_root = Path::new("C:/games/coa-work/plugin-spike/server-v03");
+        let (Ok(lab_env), Ok(realm_env)) = (
+            std::env::var("COA_TEST_LAB_DIR"),
+            std::env::var("COA_TEST_SPIKE_REALM"),
+        ) else {
+            return;
+        };
+        let lab_dir = Path::new(&lab_env);
+        let realm_root = Path::new(&realm_env);
 
         let mod_dir = lab_dir.join("mod-ah-bot");
         if !mod_dir.exists() || !realm_root.join("worldserver.exe").is_file() {
@@ -1951,8 +2339,14 @@ mod tests {
     #[test]
     fn test_controlled_build_companions() {
         let _turn = real_build_turn();
-        let repo_dir = Path::new("C:/Users/Dion/AppData/Local/CSMModulesPreview/github_cache/github/Corfirean/mod-coa-playerbots/38c02202f01708ab5600931c9e3e2ee02a33e0ed");
-        let realm_root = Path::new("C:/games/coa-work/plugin-spike/server-v03");
+        let (Ok(repo_env), Ok(realm_env)) = (
+            std::env::var("COA_TEST_SRC_COMPANIONS"),
+            std::env::var("COA_TEST_SPIKE_REALM"),
+        ) else {
+            return;
+        };
+        let repo_dir = Path::new(&repo_env);
+        let realm_root = Path::new(&realm_env);
 
         if !repo_dir.exists() || !realm_root.join("worldserver.exe").is_file() {
             return;
@@ -1974,8 +2368,14 @@ mod tests {
     #[test]
     fn test_controlled_build_squid_playerbots() {
         let _turn = real_build_turn();
-        let repo_dir = Path::new("C:/Users/Dion/AppData/Local/CSMModulesPreview/github_cache/github/Zyth45/mod-playerbots/3f916d45a4b55ce919bf69fee4a4ec75be12cffe");
-        let realm_root = Path::new("C:/games/coa-work/plugin-spike/server-v03");
+        let (Ok(repo_env), Ok(realm_env)) = (
+            std::env::var("COA_TEST_SRC_SQUID"),
+            std::env::var("COA_TEST_SPIKE_REALM"),
+        ) else {
+            return;
+        };
+        let repo_dir = Path::new(&repo_env);
+        let realm_root = Path::new(&realm_env);
 
         if !repo_dir.exists() || !realm_root.join("worldserver.exe").is_file() {
             return;
@@ -1983,7 +2383,7 @@ mod tests {
 
         let staging = std::env::temp_dir().join("test_staging_squid_playerbots");
         let res = build_module_from_source(repo_dir, realm_root, Some(&staging), None)
-            .unwrap_or_else(|e| panic!("Build failed for Zyth45/mod-playerbots: {}", e));
+            .unwrap_or_else(|e| panic!("Build failed for mod-playerbots: {}", e));
 
         assert!(res.success, "Build of squid playerbots must succeed: {:?}", res.errors);
         assert_eq!(res.module_id, "playerbots");
@@ -2000,9 +2400,16 @@ mod tests {
     #[test]
     fn test_controlled_build_squid_with_dungeon_clear_bundle_incremental() {
         let _turn = real_build_turn();
-        let squid = Path::new("C:/Users/Dion/AppData/Local/CSMModulesPreview/github_cache/github/Zyth45/mod-playerbots/3f916d45a4b55ce919bf69fee4a4ec75be12cffe");
-        let dc_lab = Path::new("C:/games/coa-work/module-compat-lab/mod-dungeon-clear/src");
-        let realm_root = Path::new("C:/games/coa-work/plugin-spike/server-v03");
+        let (Ok(squid_env), Ok(dc_env), Ok(realm_env)) = (
+            std::env::var("COA_TEST_SRC_SQUID"),
+            std::env::var("COA_TEST_SRC_DC"),
+            std::env::var("COA_TEST_SPIKE_REALM"),
+        ) else {
+            return;
+        };
+        let squid = Path::new(&squid_env);
+        let dc_lab = Path::new(&dc_env);
+        let realm_root = Path::new(&realm_env);
         if !squid.exists() || !dc_lab.exists() || !realm_root.join("worldserver.exe").is_file() {
             return;
         }
@@ -2194,6 +2601,66 @@ mod tests {
         assert!(plan.has_ddl);
         assert!(plan.ambiguous_files.is_empty());
         assert_eq!(plan.files[0].sha256, crate::fsx::sha256_bytes(base_body));
+    }
+
+    #[test]
+    fn ninja_progress_and_family_toolset_matching_work() {
+        assert_eq!(
+            parse_ninja_progress("[12/48] Building CXX object mod_foo.cpp.obj"),
+            Some((12, 48, Some("mod_foo.cpp.obj".to_string())))
+        );
+        assert_eq!(parse_ninja_progress("not ninja"), None);
+
+        let toolsets = vec![
+            MsvcToolset {
+                toolset: "14.44.35207".into(),
+                cl_version: "19.44.35229".into(),
+                vcvars64: PathBuf::from("a"),
+            },
+            MsvcToolset {
+                toolset: "14.44.35231".into(),
+                cl_version: "19.44.35231".into(),
+                vcvars64: PathBuf::from("b"),
+            },
+            MsvcToolset {
+                toolset: "14.51.36200".into(),
+                cl_version: "19.51.36231".into(),
+                vcvars64: PathBuf::from("c"),
+            },
+        ];
+        assert_eq!(
+            select_matching_toolset(&toolsets, "19.44.35229").map(|t| t.cl_version.as_str()),
+            Some("19.44.35229")
+        );
+        assert_eq!(
+            select_matching_toolset(&toolsets, "19.44.35210").map(|t| t.cl_version.as_str()),
+            Some("19.44.35231")
+        );
+        assert_eq!(
+            select_matching_toolset(&toolsets, "19.44").map(|t| t.cl_version.as_str()),
+            Some("19.44.35231")
+        );
+    }
+
+    #[test]
+    fn sql_only_module_packages_without_msvc_or_dll() {
+        let tmp = tempfile::tempdir().unwrap();
+        let realm = tmp.path().join("realm");
+        let src = tmp.path().join("mod-sql-only");
+        fs::create_dir_all(src.join("data/sql/db-world")).unwrap();
+        fs::create_dir_all(src.join("conf")).unwrap();
+        fs::write(src.join("data/sql/db-world/init.sql"), "CREATE TABLE custom_tbl (id INT);\n").unwrap();
+        fs::write(src.join("conf/mod_sql_only.conf.dist"), "SqlOnly.Enable = 1\n").unwrap();
+
+        let res = build_module_from_source(&src, &realm, None, None).unwrap();
+        assert!(res.success);
+        assert!(res.dll_path.is_none());
+        let pkg = PathBuf::from(res.package_path.unwrap());
+        assert!(pkg.join("sql/data/sql/db-world/init.sql").is_file());
+        assert!(pkg.join("mod_sql_only.conf.dist").is_file());
+        let pjson: serde_json::Value = serde_json::from_slice(&fs::read(pkg.join("plugin.json")).unwrap()).unwrap();
+        assert_eq!(pjson["sql_only"], true);
+        assert_eq!(pjson["sql_manifest"][0]["target_schema"], "world");
     }
 
     fn copy_tree(from: &Path, to: &Path) {

@@ -21,6 +21,7 @@ pub mod cleanbase;
 pub mod client;
 pub mod client_graphics;
 pub mod companions;
+pub mod compat_shim;
 pub mod config;
 pub mod console;
 pub mod control;
@@ -88,6 +89,7 @@ pub mod update;
 mod update_isolation;
 pub mod update_route;
 pub mod upnp;
+pub mod win_job;
 pub mod wine;
 
 pub use error::{Error, ErrorCode, Result};

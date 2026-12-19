@@ -4,7 +4,16 @@ import { updateCheckQueue } from "./updateCheckQueue";
 const queuedUpdateCheck = updateCheckQueue<UpdatePreview>();
 
 export const REMOTE_CLIENT_ID = "@remote-client";
-export interface RemoteConnection { host: string; client_path: string | null }
+export interface SavedHost { name: string; host: string }
+export interface RemoteConnection { host: string; client_path: string | null; saved_hosts?: SavedHost[] }
+export interface DxvkStatus {
+  vulkan_available: boolean;
+  vulkan_api_version: string | null;
+  dxvk_present: boolean;
+  dxvk_disabled: boolean;
+  enhancements_present: boolean;
+  enhancements_disabled: boolean;
+}
 
 /** What an update did to an installed plugin on the new core (coa-core rebuild::ModuleRebuild). */
 export type ModuleRebuild =
@@ -282,6 +291,9 @@ export interface ModuleView {
   /** a newer build of the module is recommended by the server's core; the owner chooses when to update */
   available_commit?: string | null;
   part_of?: string | null;
+  disabled_reason?: string | null;
+  boot_status?: string | null;
+  risk_acknowledged?: boolean;
 }
 
 export interface MultiDimensionalStatus {
@@ -342,6 +354,10 @@ export interface PublicCatalogueItem {
   is_coa_recommended: boolean;
   /** Functional category code; "other" when nothing fits. */
   category?: string;
+  /** Build compatibility classification from local sweep index (`buildable`, `needs_squid`, etc.). */
+  build_compat?: string;
+  /** Estimated build duration in seconds from sweep index. */
+  est_build_seconds?: number | null;
 }
 
 export interface CatalogueCategory {
@@ -461,6 +477,19 @@ export interface InstalledPreviewPlugin {
   store_path: string;
   conf_files: string[];
   source_commit?: string;
+  disabled_reason?: string | null;
+  sql_only?: boolean;
+}
+
+export interface ModuleOperationProgress {
+  module_id: string;
+  operation: "install" | "update";
+  stage: string;
+  progress_pct: number;
+  message: string;
+  detail?: string | null;
+  current_step?: number | null;
+  total_steps?: number | null;
 }
 
 export interface PreviewInstallResult {
@@ -474,6 +503,45 @@ export interface PreviewInstallResult {
   backup_id?: string | null;
   message: string;
   sql_plan?: any;
+}
+
+export type BuildCpuProfile = "background" | "balanced" | "max";
+
+export interface BuildProgressEvent {
+  step: string;
+  progress_pct: number;
+  message: string;
+  log_line?: string | null;
+  compiled_files?: number | null;
+  total_files?: number | null;
+  current_file?: string | null;
+}
+
+export interface PluginSqlEntry {
+  rel_path: string;
+  target_schema: string;
+  sha256: string;
+  has_ddl: boolean;
+  line_count: number;
+}
+
+export interface PluginSqlPlan {
+  module_id: string;
+  version: string;
+  files: PluginSqlEntry[];
+  target_schemas: string[];
+  has_ddl: boolean;
+  ambiguous_files: string[];
+}
+
+export interface PluginUpdateStatus {
+  module_id: string;
+  installed_version: string;
+  source_commit?: string | null;
+  source_repo?: string | null;
+  upstream_pushed_at?: string | null;
+  update_available: boolean;
+  reason: string;
 }
 
 export interface ModuleSetting {
@@ -641,6 +709,8 @@ export interface ClientInfo {
   realmlists: { path: string; host: string | null }[];
   addon: { installed: boolean; version: string | null; up_to_date: boolean | null };
   other_addons: number;
+  other_addon_names?: string[];
+  disk_free_bytes?: number | null;
 }
 
 export interface ClientStatus {
@@ -844,8 +914,8 @@ export const api = {
   accountSetAccess: (id: string, name: string, level: number) => invoke<void>("account_set_access", { id, name, level }),
   accountRename: (id: string, name: string, newName: string, password: string) => invoke<void>("account_rename", { id, name, newName, password }),
   accountDelete: (id: string, name: string) => invoke<void>("account_delete", { id, name }),
-  installNew: (dest: string, pkg?: string, gameData?: string, copyFrom?: string) =>
-    invoke<ServerSummary & { preview_core_error: string | null; modules_off: string[]; copied: CopyReport | null }>("install_new", { dest, package: pkg ?? null, gameData: gameData ?? null, copyFrom: copyFrom ?? null }),
+  installNew: (dest: string, pkg?: string, gameData?: string, copyFrom?: string, assignFreePorts?: boolean) =>
+    invoke<ServerSummary & { preview_core_error: string | null; modules_off: string[]; copied: CopyReport | null }>("install_new", { dest, package: pkg ?? null, gameData: gameData ?? null, copyFrom: copyFrom ?? null, assignFreePorts: assignFreePorts ?? null }),
   isClassicServer: (path: string) => invoke<boolean>("is_classic_server", { path }),
   repoLastPush: (repos: string[]) => invoke<Record<string, string | null>>("repo_last_push", { repos }),
   buildCacheSummary: (id: string) => invoke<BuildCacheSummary>("build_cache_summary", { id }),
@@ -897,6 +967,11 @@ export const api = {
   getWildcardArchetypes: (id: string) => invoke<WildcardArchetypeDto[]>("get_wildcard_archetypes", { id }),
   clientGraphics: (id: string) => invoke<{ dxvk_disabled: boolean; enhancements_disabled: boolean }>("client_graphics", { id }),
   clientSetGraphics: (id: string, name: string, disabled: boolean) => invoke<{ dxvk_disabled: boolean; enhancements_disabled: boolean }>("client_set_graphics", { id, name, disabled }),
+  clientDxvkStatus: (id: string) => invoke<DxvkStatus>("client_dxvk_status", { id }),
+  clientClearCache: (id: string) => invoke<number>("client_clear_cache", { id }),
+  clientOpenFolder: (id: string) => invoke<void>("client_open_folder", { id }),
+  clientOpenAddonsFolder: (id: string) => invoke<void>("client_open_addons_folder", { id }),
+  remoteSaveHosts: (hosts: SavedHost[]) => invoke<RemoteConnection>("remote_save_hosts", { hosts }),
   clientInfo: (id: string) => invoke<ClientInfo | null>("client_info", { id }),
   setClient: (id: string, path: string) => invoke<ClientInfo>("set_client", { id, path }),
   setRealmlist: (id: string, host: string) => invoke<string[]>("client_realmlist", { id, host }),
@@ -932,8 +1007,28 @@ export const api = {
     invoke<ToolchainStatus>("preview_toolchain_status", { realmId: realmId ?? null }),
   previewBuildModule: (realmId: string, sourceUrlOrPath: string) =>
     invoke<BuildResult>("preview_build_module", { realmId, sourceUrlOrPath }),
-  previewInstallModule: (realmId: string, moduleId: string, version: string, applySql: boolean) =>
-    invoke<PreviewInstallResult>("preview_install_module", { realmId, moduleId, version, applySql }),
+  previewInstallModule: (
+    realmId: string,
+    moduleId: string,
+    version: string,
+    applySql: boolean,
+    opts?: {
+      createBackup?: boolean;
+      acknowledgeRisk?: boolean;
+      sourceRepo?: string | null;
+      commitSha?: string | null;
+    }
+  ) =>
+    invoke<PreviewInstallResult>("preview_install_module", {
+      realmId,
+      moduleId,
+      version,
+      applySql,
+      createBackup: opts?.createBackup ?? null,
+      acknowledgeRisk: opts?.acknowledgeRisk ?? null,
+      sourceRepo: opts?.sourceRepo ?? null,
+      commitSha: opts?.commitSha ?? null,
+    }),
   previewToggleModule: (realmId: string, moduleId: string, enable: boolean) =>
     invoke<string>("preview_toggle_module", { realmId, moduleId, enable }),
   previewRemoveModule: (realmId: string, moduleId: string) =>
@@ -945,6 +1040,20 @@ export const api = {
   modularCopyPreview: (path: string) => invoke<CopyPreview>("modular_copy_preview", { path }),
   previewCheckUpdates: (realmId: string) =>
     invoke<SolverVerdict>("preview_check_updates", { realmId }),
+  previewCancelBuild: () => invoke<boolean>("preview_cancel_build"),
+  previewGetBuildProfile: () => invoke<BuildCpuProfile>("preview_get_build_profile"),
+  previewSetBuildProfile: (profile: BuildCpuProfile) =>
+    invoke<void>("preview_set_build_profile", { profile }),
+  previewPluginSqlPlan: (realmId: string, moduleId: string, version: string) =>
+    invoke<PluginSqlPlan>("preview_plugin_sql_plan", { realmId, moduleId, version }),
+  previewReadPluginSql: (realmId: string, moduleId: string, version: string, relPath: string) =>
+    invoke<string>("preview_read_plugin_sql", { realmId, moduleId, version, relPath }),
+  previewCheckPluginUpdates: (realmId: string) =>
+    invoke<PluginUpdateStatus[]>("preview_check_plugin_updates", { realmId }),
+  previewOpenPluginConf: (realmId: string, confFile: string) =>
+    invoke<void>("preview_open_plugin_conf", { realmId, confFile }),
+  previewAcknowledgeAndEnable: (realmId: string, moduleId: string, commitSha?: string | null) =>
+    invoke<void>("preview_acknowledge_and_enable", { realmId, moduleId, commitSha: commitSha ?? null }),
 };
 
 export function asUiError(e: unknown): UiError {
