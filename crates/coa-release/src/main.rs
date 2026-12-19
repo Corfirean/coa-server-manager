@@ -131,6 +131,7 @@ fn run() -> Result<(), String> {
             let scaling = a.get("scaling").map(PathBuf::from);
             let squid = a.get("squid").map(PathBuf::from);
             let dungeon_clear = a.get("dungeon-clear").map(PathBuf::from);
+            let module = a.get("module").map(PathBuf::from);
             let out_dir = a.get("out-dir").map(PathBuf::from);
             let report = coa_core::release_schema::qualify_plugins(
                 &PathBuf::from(need(&a, "tree")?),
@@ -138,6 +139,7 @@ fn run() -> Result<(), String> {
                 scaling.as_deref(),
                 squid.as_deref(),
                 dungeon_clear.as_deref(),
+                module.as_deref(),
                 &staging,
                 a.get("only").map(String::as_str),
                 out_dir.as_deref(),

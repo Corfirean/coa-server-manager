@@ -671,6 +671,50 @@ fn with_plugin_id(adapter_source: &str, plugin_id: &str) -> String {
     }
 }
 
+/// The master loader of a module whose sources declare several (mod-ah-bot-plus keeps the old name's loader
+/// beside its own; both register the same scripts).
+fn known_loader(module_id: &str) -> Option<&'static str> {
+    (module_id == "ah-bot").then_some("Addmod_ah_bot_plusScripts")
+}
+
+/// What a module's own CMake file sets and the controlled recipe has to repeat.
+#[derive(Default)]
+struct ModuleExtras {
+    defines: &'static [&'static str],
+    /// Folders of the module that its `#include`s start from.
+    include_dirs: &'static [&'static str],
+    openssl: bool,
+}
+
+fn module_extras(module_id: &str) -> ModuleExtras {
+    match module_id {
+        // mod-pbc.cmake: the CoA core API, the bundled JSON and HTTP libraries, and HTTPS to the model endpoints.
+        "mod-pbc" => ModuleExtras {
+            defines: &["PBC_COA_CORE", "CPPHTTPLIB_OPENSSL_SUPPORT"],
+            include_dirs: &["deps"],
+            openssl: true,
+        },
+        _ => ModuleExtras::default(),
+    }
+}
+
+impl ModuleExtras {
+    fn cmake(&self, target: &str) -> String {
+        let mut out = String::new();
+        if !self.defines.is_empty() {
+            out += &format!("target_compile_definitions({target} PRIVATE {})\n", self.defines.join(" "));
+        }
+        if self.openssl {
+            // Windows: the SDK carries the import libraries of the OpenSSL the server runs with. Linux: the build
+            // image has the same package the server image has.
+            out += &format!(
+                "if(TARGET CoA::OpenSSL)\n  target_link_libraries({target} PRIVATE CoA::OpenSSL)\nelse()\n  find_package(OpenSSL REQUIRED)\n  target_link_libraries({target} PRIVATE OpenSSL::SSL OpenSSL::Crypto)\nendif()\nif(WIN32)\n  target_link_libraries({target} PRIVATE ws2_32 crypt32)\nendif()\n"
+            );
+        }
+        out
+    }
+}
+
 fn adapter_plugin_id(adapter_source: &str) -> Option<String> {
     let marker = "COA_PLUGIN_DEFINE(\"";
     let start = adapter_source.find(marker)? + marker.len();
@@ -691,7 +735,7 @@ fn lifecycle_adapter(module_id: &str, plugin_id: &str, loader: &str, bundled_loa
             "sRandomPlayerbotMgr.LogoutAllBots();",
             "PlayerbotWorldThreadProcessor::instance().ClearQueue();\n        PlayerbotCommandServer::instance().Stop();",
         ),
-        _ if !bundled_loaders.is_empty() => (&[], "", ""),
+        _ if !bundled_loaders.is_empty() || known_loader(module_id) == Some(loader) => (&[], "", ""),
         _ => return None,
     };
     let loaders: Vec<&str> = std::iter::once(loader).chain(bundled_loaders.iter().map(String::as_str)).collect();
@@ -876,6 +920,8 @@ pub fn resolve_module_identity(source_dir: &Path) -> (String, String, Option<Str
         "ah-bot" => ("ah-bot".to_string(), "Auction House Bot".to_string()),
         "guildhouse" => ("guildhouse".to_string(), "Guildhouse".to_string()),
         "congrats-on-level" => ("congrats-on-level".to_string(), "Congrats on Level".to_string()),
+        "ah-bot-plus" => ("ah-bot".to_string(), "Auction House Bot".to_string()),
+        "pbc" | "playerbots-characters" => ("mod-pbc".to_string(), "Playerbot Characters".to_string()),
         "npc-enchanter" => ("npc-enchanter".to_string(), "NPC Enchanter".to_string()),
         "reward-played-time" => ("reward-played-time".to_string(), "Reward Played Time".to_string()),
         "transmog" => ("transmog".to_string(), "Transmog".to_string()),
@@ -884,7 +930,7 @@ pub fn resolve_module_identity(source_dir: &Path) -> (String, String, Option<Str
         "individual-progression" => ("individual-progression".to_string(), "Individual Progression".to_string()),
         "ale" => ("ale".to_string(), "AzerothCore Lua Engine (ALE)".to_string()),
         "custom-races" => ("custom-races".to_string(), "Custom Races".to_string()),
-        "timeistime" | "time-is-time" => ("time-is-time".to_string(), "TimeIsTime".to_string()),
+        "TimeIsTime" | "timeistime" | "time-is-time" => ("time-is-time".to_string(), "TimeIsTime".to_string()),
         other => {
             let pretty = other.split('-')
                 .map(|word| {
@@ -1205,6 +1251,11 @@ pub fn build_module_with_bundle(
         AdapterGenerationResult::Success { canonical_loader, adapter_source, .. } => {
             (canonical_loader, adapter_source)
         }
+        AdapterGenerationResult::ManualAdapterRequired { candidate_loaders, .. }
+            if known_loader(&module_id).is_some_and(|l| candidate_loaders.iter().any(|c| c == l)) =>
+        {
+            (known_loader(&module_id).unwrap().to_string(), String::new())
+        }
         AdapterGenerationResult::ManualAdapterRequired { reason, candidate_loaders } => {
             return Err(Error::Invalid(format!(
                 "[MANUAL_ADAPTER_REQUIRED] {}: candidates [{}]",
@@ -1279,6 +1330,8 @@ pub fn build_module_with_bundle(
 
     let mut staged_cpp_paths = vec![clean_cmake_path(&adapter_path)];
     let mut include_dirs = vec![clean_cmake_path(&staging_src)];
+    let extras = module_extras(&module_id);
+    include_dirs.extend(extras.include_dirs.iter().map(|d| clean_cmake_path(&staging_src.join(d))));
 
     // Primary tree at the staging root, each bundled tree under bundle/<n>/. Every source is built as
     // it is: a symbol a module needs from the core must be exported by worldserver.exe, never
@@ -1356,7 +1409,7 @@ if(MSVC)
   # any core header (Dungeon Clear documents why).
   target_compile_options({safe_target_name} PRIVATE /bigobj /D_USE_MATH_DEFINES=)
 endif()
-"#, safe_target_name = safe_target_name, cmake_sdk_path = cmake_sdk_path, sources_block = sources_block, includes_block = includes_block);
+{extras_block}"#, extras_block = extras.cmake(&safe_target_name), safe_target_name = safe_target_name, cmake_sdk_path = cmake_sdk_path, sources_block = sources_block, includes_block = includes_block);
 
     write_if_changed(&staging_dir.join("CMakeLists.txt"), controlled_cmake.as_bytes())?;
 
@@ -1686,6 +1739,42 @@ mod tests {
 
     fn real_build_turn() -> std::sync::MutexGuard<'static, ()> {
         REAL_BUILDS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[test]
+    fn modules_shipped_with_the_core_build_under_their_card_ids() {
+        let t = tempfile::tempdir().unwrap();
+        let sha = "a".repeat(40);
+        for (folder, id) in [
+            ("mod-npc-enchanter", "npc-enchanter"),
+            ("mod-ah-bot-plus", "ah-bot"),
+            ("mod-TimeIsTime", "time-is-time"),
+            ("mod-pbc", "mod-pbc"),
+        ] {
+            let (found, name, commit) = resolve_module_identity(&t.path().join(folder).join(&sha));
+            assert_eq!(found, id, "{folder}");
+            let card = crate::modules::catalog().into_iter().find(|e| e.id == id).expect("the module has a card");
+            assert_eq!(name, card.name);
+            assert_eq!(commit.as_deref(), Some(sha.as_str()));
+        }
+    }
+
+    #[test]
+    fn the_auction_bot_registers_its_scripts_once() {
+        let loader = known_loader("ah-bot").unwrap();
+        let adapter = lifecycle_adapter("ah-bot", "ah-bot", loader, &[]).unwrap();
+        assert_eq!(adapter.matches("Addmod_ah_bot_plusScripts();").count(), 2); // declared and called
+        assert!(!adapter.contains("Addmod_ah_botScripts"));
+        assert!(adapter.contains("COA_PLUGIN_DEFINE(\"ah-bot\""));
+    }
+
+    #[test]
+    fn only_playerbot_characters_links_openssl() {
+        let pbc = module_extras("mod-pbc").cmake("mod_mod_pbc");
+        assert!(pbc.contains("PBC_COA_CORE") && pbc.contains("CoA::OpenSSL") && pbc.contains("OpenSSL::SSL"));
+        for id in ["companions", "playerbots", "content-scaling", "ah-bot", "npc-enchanter", "time-is-time"] {
+            assert!(module_extras(id).cmake("x").is_empty(), "{id}");
+        }
     }
 
     #[test]

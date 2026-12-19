@@ -232,6 +232,9 @@ pub fn allowed_needed(soname: &str) -> bool {
             | "libpthread.so.0"
             | "libdl.so.2"
             | "librt.so.1"
+            // The OpenSSL worldserver itself runs with (Playerbot Characters talks HTTPS).
+            | "libssl.so.3"
+            | "libcrypto.so.3"
     )
 }
 

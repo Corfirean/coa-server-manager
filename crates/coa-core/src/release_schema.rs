@@ -1039,10 +1039,17 @@ mod tests {
             parse_plugin_selection(Some("playerbots")).unwrap(),
             vec!["playerbots"]
         );
+        for id in SINGLE_SOURCE_PLUGINS {
+            assert_eq!(parse_plugin_selection(Some(id)).unwrap(), vec![id]);
+            assert!(crate::modules::catalog().iter().any(|e| e.id == id), "{id} has a card");
+        }
         let err = parse_plugin_selection(Some("companions,unknown-plugin")).unwrap_err().to_string();
         assert!(err.contains("unknown-plugin"), "{err}");
     }
 }
+
+/// Plugins built from one source folder each (`--module`): the optional modules that used to be linked into the core.
+const SINGLE_SOURCE_PLUGINS: [&str; 4] = ["ah-bot", "mod-pbc", "npc-enchanter", "time-is-time"];
 
 pub fn parse_plugin_selection(raw: Option<&str>) -> Result<Vec<&'static str>> {
     const ALL: [&str; 3] = ["companions", "content-scaling", "playerbots"];
@@ -1053,6 +1060,7 @@ pub fn parse_plugin_selection(raw: Option<&str>) -> Result<Vec<&'static str>> {
     for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let canonical = ALL
             .iter()
+            .chain(&SINGLE_SOURCE_PLUGINS)
             .copied()
             .find(|&known| known == item)
             .ok_or_else(|| Error::Invalid(format!("Unknown official plugin filter '{item}'.")))?;
@@ -1072,6 +1080,7 @@ pub fn qualify_plugins(
     scaling: Option<&Path>,
     squid: Option<&Path>,
     dungeon_clear: Option<&Path>,
+    module: Option<&Path>,
     staging_root: &Path,
     only: Option<&str>,
     out_dir: Option<&Path>,
@@ -1109,6 +1118,12 @@ pub fn qualify_plugins(
                     )
                 })?;
                 specs.push(("playerbots", source, vec![dc.to_path_buf()]));
+            }
+            id if SINGLE_SOURCE_PLUGINS.contains(&id) => {
+                let source = module.ok_or_else(|| {
+                    Error::Invalid(format!("Missing --module path for plugin '{id}'."))
+                })?;
+                specs.push((id, source, vec![]));
             }
             _ => unreachable!(),
         }
