@@ -119,8 +119,21 @@ export function usePortable(everyMs = 1200): { state: PortableState | null; refr
   }, []);
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), everyMs);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) void refresh();
+    }, everyMs);
+    const onVis = () => {
+      if (typeof document !== "undefined" && !document.hidden) void refresh();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVis);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVis);
+      }
+    };
   }, [refresh, everyMs]);
   return { state, refresh };
 }

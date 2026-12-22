@@ -221,6 +221,7 @@ fn write_settings(root: &Path, data_dir: &Path) -> Result<Settings> {
         mysql_image: super::MYSQL_IMAGE.into(),
         data_dir: Some(data_dir.to_string_lossy().into_owned()),
         mysql_data: None,
+        lower_case_table_names: true,
     };
     fsx::atomic_write_json(&root.join(MARKER), &docker)?;
     // Same file and keys as a repack, so the console, the ports and the settings screens work unchanged. The database is
@@ -356,9 +357,9 @@ fn build_database(
         db.query(&statement)?;
     }
 
-    // The realm advertises the port the game server really uses on this computer.
+    // The realm advertises the port the game server really uses on this computer and starts with a valid flag.
     db.query(&format!(
-        "UPDATE acore_auth.realmlist SET port={} WHERE id=1;",
+        "UPDATE acore_auth.realmlist SET port={}, flag=0 WHERE id=1;",
         s.world_port
     ))?;
     // The server console gets its own account with a random password.

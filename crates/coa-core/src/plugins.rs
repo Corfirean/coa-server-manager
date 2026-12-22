@@ -38,6 +38,8 @@ pub struct PluginMetadata {
     pub status: Option<String>,
     #[serde(default)]
     pub icon: Option<String>,
+    #[serde(default)]
+    pub sql_only: bool,
 }
 
 fn yes() -> bool {
@@ -61,6 +63,12 @@ pub struct PluginEntry {
     /// core). Such a plugin is rebuilt and switched back on after the next core change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
+    #[serde(default)]
+    pub sql_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk_acknowledged_commit: Option<String>,
 }
 
 /// The root registry document in `.manager/plugins.json`.
@@ -212,6 +220,224 @@ pub fn installed_plugin_fingerprint(server: &Path, id: &str) -> Option<String> {
         .map(|e| e.path())
         .find(|p| p.extension().map(|x| x.eq_ignore_ascii_case(crate::plugins::PLUGIN_EXT)).unwrap_or(false))
         .and_then(|dll| crate::provenance::file_abi_fingerprint(&dll))
+}
+
+fn is_sha1_hex(s: &str) -> bool {
+    s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Single source of truth for turning a module ID and its config filenames into a human-readable
+/// display name when `plugin.json` lacks a friendly name or stores a commit hash.
+pub fn resolve_display_name(module_id: &str, conf_files: &[String]) -> String {
+    let lower_confs: Vec<String> = conf_files.iter().map(|c| c.to_ascii_lowercase()).collect();
+    if lower_confs.iter().any(|c| c.contains("npc_buffer")) || module_id == "npc-buffer" {
+        return "NPC Buffer".to_string();
+    }
+    if lower_confs.iter().any(|c| c.contains("ah_bot") || c.contains("ahbot")) || module_id == "ah-bot" {
+        return "Auction House Bot".to_string();
+    }
+    if lower_confs.iter().any(|c| c.contains("enchanter")) || module_id == "npc-enchanter" {
+        return "NPC Enchanter".to_string();
+    }
+    if lower_confs.iter().any(|c| c.contains("congrats")) || module_id == "congrats-on-level" {
+        return "Congrats On Level".to_string();
+    }
+    if lower_confs.iter().any(|c| c.contains("reward_played_time")) || module_id == "reward-played-time" {
+        return "Reward Played Time".to_string();
+    }
+    if is_sha1_hex(module_id) {
+        return format!("Module ({})", &module_id[..8]);
+    }
+    let trimmed = module_id
+        .strip_prefix("mod-")
+        .or_else(|| module_id.strip_prefix("coa-"))
+        .unwrap_or(module_id);
+    trimmed
+        .split(['-', '_'])
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let mut chars = s.chars();
+            match chars.next() {
+                None => String::new(),
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Resolve both display name and optional `source_commit` from `<store_dir>/plugin.json`, falling back
+/// cleanly to [`resolve_display_name`].
+pub fn resolve_store_display_name(
+    plugin_store_dir: &Path,
+    module_id: &str,
+    conf_files: &[String],
+) -> (String, Option<String>) {
+    let mut display_name = String::new();
+    let mut source_commit = None;
+    let plugin_json_path = plugin_store_dir.join("plugin.json");
+    if let Ok(content) = fs::read_to_string(&plugin_json_path) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
+            if let Some(dn) = val.get("display_name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                display_name = dn.to_string();
+            } else if let Some(n) = val.get("name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                if !is_sha1_hex(n) {
+                    display_name = n.to_string();
+                } else {
+                    source_commit = Some(n.to_string());
+                }
+            }
+            if let Some(sc) = val.get("source_commit").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                source_commit = Some(sc.to_string());
+            }
+        }
+    }
+    if display_name.is_empty() || is_sha1_hex(&display_name) {
+        if is_sha1_hex(module_id) && source_commit.is_none() {
+            source_commit = Some(module_id.to_string());
+        }
+        display_name = resolve_display_name(module_id, conf_files);
+    }
+    (display_name, source_commit)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginBootEntry {
+    pub id: String,
+    pub state: String,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub load_ms: u64,
+    #[serde(default)]
+    pub shutdown_phases: u32,
+    #[serde(default)]
+    pub imports: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginBootReport {
+    #[serde(default)]
+    pub schema: u32,
+    #[serde(default)]
+    pub phase: String,
+    #[serde(default)]
+    pub host_abi_fingerprint: String,
+    #[serde(default)]
+    pub any_faulted: bool,
+    #[serde(default)]
+    pub plugins: Vec<PluginBootEntry>,
+}
+
+/// Read `Core/logs/plugin-boot-report.json` (or `logs/plugin-boot-report.json`) if present.
+pub fn read_plugin_boot_report(server: &Path) -> Option<PluginBootReport> {
+    let candidates = [
+        server.join("Core/logs/plugin-boot-report.json"),
+        server.join("logs/plugin-boot-report.json"),
+    ];
+    for p in candidates {
+        if p.is_file() {
+            if let Ok(bytes) = fs::read(&p) {
+                if let Ok(report) = serde_json::from_slice::<PluginBootReport>(&bytes) {
+                    return Some(report);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn boot_state_is_failure(state: &str) -> bool {
+    matches!(
+        state.to_ascii_lowercase().as_str(),
+        "faulted" | "loadfailed" | "load_failed" | "startupfailed" | "startup_failed"
+    )
+}
+
+/// Reconcile `Core/logs/plugin-boot-report.json` with `.manager/plugins.json`.
+/// Any enabled optional plugin (`!entry.required`) that reported `Faulted`, `LoadFailed`, or
+/// `StartupFailed` has its `disabled_reason` recorded; when the server is stopped it is also
+/// switched off in the registry and lockfile so future boots do not crash repeatedly.
+pub fn reconcile_boot_report(server: &Path) -> Result<Vec<String>> {
+    let Some(report) = read_plugin_boot_report(server) else {
+        return Ok(Vec::new());
+    };
+    let mut reg = load_registry_direct(server)?;
+    let stopped = require_server_stopped(server).is_ok();
+    let mut changed = false;
+    let mut faulted_ids = Vec::new();
+
+    for boot in &report.plugins {
+        if !boot_state_is_failure(&boot.state) {
+            continue;
+        }
+        let Some(entry) = reg.plugins.get_mut(&boot.id) else {
+            continue;
+        };
+        if entry.required {
+            continue;
+        }
+        let reason_detail = if boot.reason.trim().is_empty() {
+            format!("Boot {}", boot.state)
+        } else {
+            format!("Boot {}: {}", boot.state, boot.reason.trim())
+        };
+        if entry.enabled {
+            faulted_ids.push(boot.id.clone());
+            if entry.disabled_reason.as_deref() != Some(reason_detail.as_str()) {
+                entry.disabled_reason = Some(reason_detail);
+                changed = true;
+            }
+            if stopped {
+                entry.enabled = false;
+                changed = true;
+            }
+        }
+    }
+
+    if changed && stopped {
+        save_registry(server, &reg)?;
+        regenerate_lockfile(server, &reg)?;
+    }
+
+    Ok(faulted_ids)
+}
+
+/// Persist repository provenance and risk acknowledgment commit on an installed plugin entry.
+pub fn set_plugin_provenance(
+    server: &Path,
+    id: &str,
+    source_repo: Option<&str>,
+    risk_acknowledged_commit: Option<&str>,
+) -> Result<()> {
+    let mut reg = load_registry_direct(server)?;
+    let entry = reg
+        .plugins
+        .get_mut(id)
+        .ok_or_else(|| Error::Invalid(format!("Plugin '{id}' is not installed")))?;
+    if let Some(repo) = source_repo {
+        entry.source_repo = Some(repo.to_string());
+    }
+    if let Some(commit) = risk_acknowledged_commit {
+        entry.risk_acknowledged_commit = Some(commit.to_string());
+    }
+    save_registry(server, &reg)?;
+    Ok(())
+}
+
+/// Record user risk acknowledgment on an installed plugin and enable it atomically.
+pub fn acknowledge_and_enable(server: &Path, id: &str, commit_sha: Option<&str>) -> Result<()> {
+    require_server_stopped(server)?;
+    let commit = commit_sha
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("acknowledged");
+    set_plugin_provenance(server, id, None, Some(commit))?;
+    set_enabled(server, id, true)
 }
 
 /// Load `.manager/plugins.json` directly without running recovery check.
@@ -566,14 +792,23 @@ pub fn install_to_store(
     pdb_bytes: Option<&[u8]>,
     dist_confs: &[(String, &[u8])],
 ) -> Result<PathBuf> {
-    let digest = sha256_digest(dll_bytes);
-    if digest != meta.sha256 {
-        return Err(Error::HashMismatch {
-            path: format!("{}.{}", meta.id, crate::plugins::PLUGIN_EXT),
-            expected: meta.sha256.clone(),
-            actual: digest,
-        });
-    }
+    let digest = if meta.sql_only {
+        if meta.sha256.trim().is_empty() {
+            sha256_digest(meta.version.as_bytes())
+        } else {
+            meta.sha256.clone()
+        }
+    } else {
+        let computed = sha256_digest(dll_bytes);
+        if computed != meta.sha256 {
+            return Err(Error::HashMismatch {
+                path: format!("{}.{}", meta.id, crate::plugins::PLUGIN_EXT),
+                expected: meta.sha256.clone(),
+                actual: computed,
+            });
+        }
+        computed
+    };
 
     let target = store_dir(server).join(&meta.id).join(&digest);
     let staging = meta_dir(server)
@@ -583,9 +818,11 @@ pub fn install_to_store(
     check_crash_injection("after_staging");
 
     let write_res = (|| -> Result<()> {
-        fs::write(staging.join(format!("{}.{}", meta.id, crate::plugins::PLUGIN_EXT)), dll_bytes)?;
-        if let Some(pdb) = pdb_bytes {
-            fs::write(staging.join(format!("{}.pdb", meta.id)), pdb)?;
+        if !meta.sql_only {
+            fs::write(staging.join(format!("{}.{}", meta.id, crate::plugins::PLUGIN_EXT)), dll_bytes)?;
+            if let Some(pdb) = pdb_bytes {
+                fs::write(staging.join(format!("{}.pdb", meta.id)), pdb)?;
+            }
         }
         for (name, conf_bytes) in dist_confs {
             let conf_name = if name.ends_with(".dist") {
@@ -719,7 +956,6 @@ pub fn regenerate_lockfile_at(
             continue;
         }
 
-        active_plugin_ids.insert(id.clone());
         let store_path = store_dir(store_server).join(id).join(&entry.sha256);
         if !store_path.is_dir() {
             return Err(Error::Invalid(format!(
@@ -727,6 +963,32 @@ pub fn regenerate_lockfile_at(
                 id, entry.sha256
             )));
         }
+
+        // Deploy conf.dist and ensure active .conf exists (for both DLL and SQL-only plugins)
+        let mut deployed_conf_names = Vec::new();
+        for conf_entry in entry.conf_files.iter().filter(|c| is_deployable_config(id, c)) {
+            let base_name = conf_entry.strip_suffix(".dist").unwrap_or(conf_entry);
+            let dist_name = format!("{base_name}.dist");
+            let src_dist = store_path.join(&dist_name);
+            let dst_dist = conf_root.join(&dist_name);
+            let dst_conf = conf_root.join(base_name);
+
+            if src_dist.is_file() {
+                let dist_bytes = fs::read(&src_dist)?;
+                fsx::atomic_write(&dst_dist, &dist_bytes)?;
+                if !dst_conf.is_file() {
+                    fsx::atomic_write(&dst_conf, &dist_bytes)?;
+                }
+            }
+            deployed_conf_names.push(base_name.to_string());
+        }
+        apply_fixed_settings(&conf_root, id)?;
+
+        if entry.sql_only {
+            continue;
+        }
+
+        active_plugin_ids.insert(id.clone());
 
         // Deploy plugin DLL and PDB into plugins/<id>/
         let target_dir = plugins_root.join(id);
@@ -749,26 +1011,6 @@ pub fn regenerate_lockfile_at(
             let dst_pdb = target_dir.join(&pdb_name);
             fsx::atomic_write(&dst_pdb, &fs::read(&src_pdb)?)?;
         }
-
-        // Deploy conf.dist and ensure active .conf exists
-        let mut deployed_conf_names = Vec::new();
-        for conf_entry in entry.conf_files.iter().filter(|c| is_deployable_config(id, c)) {
-            let base_name = conf_entry.strip_suffix(".dist").unwrap_or(conf_entry);
-            let dist_name = format!("{base_name}.dist");
-            let src_dist = store_path.join(&dist_name);
-            let dst_dist = conf_root.join(&dist_name);
-            let dst_conf = conf_root.join(base_name);
-
-            if src_dist.is_file() {
-                let dist_bytes = fs::read(&src_dist)?;
-                fsx::atomic_write(&dst_dist, &dist_bytes)?;
-                if !dst_conf.is_file() {
-                    fsx::atomic_write(&dst_conf, &dist_bytes)?;
-                }
-            }
-            deployed_conf_names.push(base_name.to_string());
-        }
-        apply_fixed_settings(&conf_root, id)?;
 
         let rel_dll_path = format!("{id}/{dll_name}");
         let req_str = if entry.required { "1" } else { "0" };
@@ -871,6 +1113,9 @@ pub fn install(
         deps: meta.deps.clone(),
         required: meta.required,
         disabled_reason: None,
+        sql_only: meta.sql_only,
+        source_repo: None,
+        risk_acknowledged_commit: None,
     };
 
     reg.plugins.insert(meta.id.clone(), entry);
@@ -1080,6 +1325,9 @@ pub fn update(
         deps: new_meta.deps,
         required: new_meta.required,
         disabled_reason: None,
+        sql_only: new_meta.sql_only,
+        source_repo: old_entry.source_repo,
+        risk_acknowledged_commit: old_entry.risk_acknowledged_commit,
     };
 
     reg.plugins.insert(new_meta.id, updated_entry);
@@ -1153,7 +1401,7 @@ pub fn repair(server: &Path) -> Result<Vec<String>> {
     tx.set_phase(TransactionPhase::Applying)?;
 
     for (id, entry) in &reg.plugins {
-        if !entry.installed || !entry.enabled {
+        if !entry.installed || !entry.enabled || entry.sql_only {
             continue;
         }
 
@@ -1582,6 +1830,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
         let dist: Vec<(String, &[u8])> = names.iter().map(|n| (n.to_string(), b"AiPlayerbot.Enabled = 1\n".as_slice())).collect();
         install(server, meta, dll, None, &dist, true).unwrap();
@@ -1616,6 +1865,7 @@ mod tests {
             enable_key: Some("Test.Enable".into()),
             status: Some("release".into()),
             icon: Some("bot".into()),
+            sql_only: false,
         };
 
         install(
@@ -1677,6 +1927,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
         let res = install(server, meta_bad_hash, dll_content, None, &[], true);
         assert!(matches!(res, Err(Error::HashMismatch { .. })));
@@ -1696,6 +1947,7 @@ mod tests {
             enable_key: Some("My.Enable".into()),
             status: None,
             icon: None,
+            sql_only: false,
         };
         install(server, meta_good, dll_content, None, &[("my.conf.dist".into(), b"My.Enable = 1\nMy.Val = 10\n")], true).unwrap();
 
@@ -1716,6 +1968,7 @@ mod tests {
             enable_key: Some("My.Enable".into()),
             status: None,
             icon: None,
+            sql_only: false,
         };
         let bad_utf8_dist = [0xFF, 0xFE, 0xFD];
         let res_up = update(server, meta_v2, b"v2 dll", None, &[("my.conf.dist".into(), &bad_utf8_dist)]);
@@ -1745,6 +1998,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
         install(server, meta, dll, None, &[("temp.conf.dist".into(), b"Temp.Setting = 123\n")], true).unwrap();
         let conf_p = modules_config_dir(server).join("temp.conf");
@@ -1782,6 +2036,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
         let meta_comp = PluginMetadata {
             id: "companions".into(),
@@ -1795,6 +2050,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
         let meta_sq = PluginMetadata {
             id: "playerbots".into(),
@@ -1808,6 +2064,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
 
         install(server, meta_cs, dll_cs, None, &[], true).unwrap();
@@ -1916,6 +2173,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
         install(server, meta, dll, None, &[("initial.conf.dist".into(), b"Initial.Val = 1\n")], true).unwrap();
         let reg_before = load_registry(server).unwrap();
@@ -2009,6 +2267,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         };
 
         install(server, meta, dll, None, &[], true).unwrap();
@@ -2058,5 +2317,89 @@ mod tests {
         // Absolute path test
         let abs_path = "C:/evil.dll";
         assert!(abs_path.contains(':') || abs_path.starts_with('/'));
+    }
+
+    #[test]
+    fn sql_only_plugins_deploy_configs_without_dll_or_lock_entry() {
+        let dir = tempdir().unwrap();
+        let server = dir.path();
+        let meta = PluginMetadata {
+            id: "mod-sql-tweak".into(),
+            name: "SQL Tweak".into(),
+            version: "1.0.0".into(),
+            description: BTreeMap::new(),
+            sha256: sha256_digest(b"sql-only-v1"),
+            required: false,
+            deps: vec![],
+            conf_files: vec!["sql_tweak.conf.dist".into()],
+            enable_key: None,
+            status: Some("release".into()),
+            icon: None,
+            sql_only: true,
+        };
+        install(
+            server,
+            meta,
+            &[],
+            None,
+            &[("sql_tweak.conf.dist".into(), b"SqlTweak.Enable = 1\n")],
+            true,
+        )
+        .unwrap();
+
+        let reg = load_registry(server).unwrap();
+        assert!(reg.plugins["mod-sql-tweak"].sql_only);
+        assert!(modules_config_dir(server).join("sql_tweak.conf").is_file());
+        assert!(!plugins_install_dir(server).join("mod-sql-tweak").exists());
+        let lock = fs::read_to_string(lockfile_path(server)).unwrap();
+        assert!(!lock.contains("mod-sql-tweak"));
+        assert!(repair(server).unwrap().is_empty());
+    }
+
+    #[test]
+    fn resolve_display_name_and_boot_report_reconciliation() {
+        assert_eq!(
+            resolve_display_name("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", &["mod_npc_buffer.conf.dist".into()]),
+            "NPC Buffer"
+        );
+        assert_eq!(
+            resolve_display_name("mod-custom-xp", &[]),
+            "Custom Xp"
+        );
+
+        let dir = tempdir().unwrap();
+        let server = dir.path();
+        let dll = b"MZ optional";
+        let meta = PluginMetadata {
+            id: "broken-mod".into(),
+            name: "Broken Mod".into(),
+            version: "1.0.0".into(),
+            description: BTreeMap::new(),
+            sha256: sha256_digest(dll),
+            required: false,
+            deps: vec![],
+            conf_files: vec![],
+            enable_key: None,
+            status: None,
+            icon: None,
+            sql_only: false,
+        };
+        install(server, meta, dll, None, &[], true).unwrap();
+
+        fs::create_dir_all(server.join("Core/logs")).unwrap();
+        fs::write(
+            server.join("Core/logs/plugin-boot-report.json"),
+            r#"{"schema":1,"phase":"boot","hostAbiFingerprint":"abc","anyFaulted":true,"plugins":[{"id":"broken-mod","state":"StartupFailed","reason":"Init returned false","required":false,"loadMs":12,"shutdownPhases":0,"imports":[]}]}"#,
+        )
+        .unwrap();
+
+        let faulted = reconcile_boot_report(server).unwrap();
+        assert_eq!(faulted, vec!["broken-mod".to_string()]);
+        let reg = load_registry(server).unwrap();
+        assert!(!reg.plugins["broken-mod"].enabled);
+        assert_eq!(
+            reg.plugins["broken-mod"].disabled_reason.as_deref(),
+            Some("Boot StartupFailed: Init returned false")
+        );
     }
 }

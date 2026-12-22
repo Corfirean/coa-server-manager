@@ -108,7 +108,7 @@ fn bring_up_to_date(
     if !has_local_sources {
         if let Some(rec) = recommended(realm_root).and_then(|r| r.modules.into_iter().find(|m| m.id == id)) {
             let started = std::time::Instant::now();
-            install_module_sources(realm_root, &rec, Apply::Update)?;
+            install_module_sources(realm_root, &rec, Apply::Update, None)?;
             return Ok(ModuleRebuild::Rebuilt { id: id.to_string(), seconds: started.elapsed().as_secs() });
         }
         if recipe.is_none() {
@@ -427,6 +427,14 @@ pub fn available_update(realm_root: &Path, id: &str) -> Option<String> {
 /// Rebuild one installed module from the commit this core recommends and swap it in (the world must be stopped).
 /// The module's settings are merged, not reset, and the previous build stays in the plugin store.
 pub fn update_to_recommended(realm_root: &Path, id: &str) -> std::result::Result<String, String> {
+    update_to_recommended_with_progress(realm_root, id, None)
+}
+
+pub fn update_to_recommended_with_progress(
+    realm_root: &Path,
+    id: &str,
+    progress: Option<std::sync::Arc<dyn Fn(crate::preview::ModuleOperationProgress) + Send + Sync>>,
+) -> std::result::Result<String, String> {
     let rec = recommended(realm_root).ok_or("this server's core does not list recommended modules")?;
     let m = rec.modules.iter().find(|m| m.id == id).ok_or_else(|| format!("'{id}' is not a recommended module of this core"))?;
     if !plugins::load_registry(realm_root).map_err(|e| e.to_string())?.plugins.contains_key(id) {
@@ -441,7 +449,7 @@ pub fn update_to_recommended(realm_root: &Path, id: &str) -> std::result::Result
             return Ok(m.commit.clone());
         }
     }
-    install_module_sources(realm_root, m, Apply::Update)?;
+    install_module_sources(realm_root, m, Apply::Update, progress)?;
     let mut handled = load_handled(realm_root);
     handled.insert(m.id.clone(), m.commit.clone());
     save_handled(realm_root, &handled);
@@ -454,7 +462,7 @@ fn install_one(realm_root: &Path, m: &RecommendedModule, enable: bool) -> std::r
             return res;
         }
     }
-    install_module_sources(realm_root, m, Apply::Install { enable })
+    install_module_sources(realm_root, m, Apply::Install { enable }, None)
 }
 
 /// What to do with a module package: swap it in for the installed one, or add it, switched on or off.
@@ -559,6 +567,7 @@ fn try_install_prebuilt(
         enable_key: None,
         status: Some("release".into()),
         icon: None,
+        sql_only: false,
     };
 
     let confs: Vec<(String, &[u8])> = conf_paths.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
@@ -574,15 +583,56 @@ fn try_install_prebuilt(
     Some(Ok(()))
 }
 
-fn install_module_sources(realm_root: &Path, m: &RecommendedModule, apply: Apply) -> std::result::Result<(), String> {
+fn install_module_sources(
+    realm_root: &Path,
+    m: &RecommendedModule,
+    apply: Apply,
+    progress: Option<std::sync::Arc<dyn Fn(crate::preview::ModuleOperationProgress) + Send + Sync>>,
+) -> std::result::Result<(), String> {
     if m.repo == CORE_REPOSITORY {
         return Err(format!("the package of '{}' is missing from this server or damaged; update or repair the server", m.id));
     }
+    use crate::preview::ModuleOperationProgress;
+    let op = if matches!(apply, Apply::Update) { "update" } else { "install" };
+    let emit = |stage: &str, pct: u32, msg: String, detail: Option<String>, cur: Option<u32>, tot: Option<u32>| {
+        if let Some(ref cb) = progress {
+            cb(ModuleOperationProgress {
+                module_id: m.id.clone(),
+                operation: op.to_string(),
+                stage: stage.to_string(),
+                progress_pct: pct,
+                message: msg,
+                detail,
+                current_step: cur,
+                total_steps: tot,
+            });
+        }
+    };
+
+    emit(
+        "FETCHING",
+        5,
+        "Downloading module sources...".to_string(),
+        Some(format!("{}@{}", m.repo, &m.commit[..m.commit.len().min(8)])),
+        None,
+        None,
+    );
     let cache = source_cache();
     let (owner, name) = split_repo(&m.repo)?;
     let primary = crate::module_sources::fetch_pinned(owner, name, &m.commit, &cache).map_err(|e| e.to_string())?;
     let mut bundled = Vec::new();
-    for b in &m.bundled {
+    for (idx, b) in m.bundled.iter().enumerate() {
+        emit(
+            "FETCHING",
+            12,
+            format!("Fetching bundled dependency ({}/{})...", idx + 1, m.bundled.len()),
+            b.repo.as_deref().map(|r| {
+                let c = b.commit.as_deref().unwrap_or("");
+                format!("{r}@{}", &c[..c.len().min(8)])
+            }),
+            None,
+            None,
+        );
         let base = match (&b.repo, &b.commit) {
             (Some(repo), Some(commit)) => {
                 let (o, n) = split_repo(repo)?;
@@ -597,7 +647,27 @@ fn install_module_sources(realm_root: &Path, m: &RecommendedModule, apply: Apply
         }
         bundled.push(dir);
     }
-    let built = build_engine::build_module_with_bundle(&primary, &bundled, realm_root, None, None).map_err(|e| e.to_string())?;
+
+    let build_cb: Option<Box<dyn Fn(build_engine::BuildProgressEvent) + Send>> = progress.as_ref().map(|cb| {
+        let cb = std::sync::Arc::clone(cb);
+        let mod_id = m.id.clone();
+        let op_str = op.to_string();
+        Box::new(move |ev: build_engine::BuildProgressEvent| {
+            let scaled_pct = 15 + ((ev.progress_pct.min(100) * 73) / 100);
+            cb(ModuleOperationProgress {
+                module_id: mod_id.clone(),
+                operation: op_str.clone(),
+                stage: ev.step,
+                progress_pct: scaled_pct,
+                message: ev.message,
+                detail: ev.current_file,
+                current_step: ev.compiled_files,
+                total_steps: ev.total_files,
+            });
+        }) as Box<dyn Fn(build_engine::BuildProgressEvent) + Send>
+    });
+
+    let built = build_engine::build_module_with_bundle(&primary, &bundled, realm_root, None, build_cb).map_err(|e| e.to_string())?;
     if !built.success {
         // Never install a package left by an earlier build: it was made from other sources.
         return Err(build_failure_reason(&built.errors));
@@ -605,9 +675,12 @@ fn install_module_sources(realm_root: &Path, m: &RecommendedModule, apply: Apply
     if built.module_id != m.id {
         return Err(format!("the sources build module '{}', not '{}'", built.module_id, m.id));
     }
+    emit("INSTALLING", 92, "Installing built module into realm...".to_string(), None, None, None);
     let (meta, dll, confs) = crate::preview::built_package(realm_root, &m.id, &built.version).map_err(|e| e.to_string())?;
     let confs: Vec<(String, &[u8])> = confs.iter().map(|(n, b)| (n.clone(), b.as_slice())).collect();
-    apply.run(realm_root, meta, &dll, &confs).map_err(|e| e.to_string())
+    apply.run(realm_root, meta, &dll, &confs).map_err(|e| e.to_string())?;
+    emit("DONE", 100, "Module updated successfully.".to_string(), None, None, None);
+    Ok(())
 }
 
 
@@ -654,6 +727,7 @@ mod tests {
             enable_key: None,
             status: None,
             icon: None,
+            sql_only: false,
         }
     }
 

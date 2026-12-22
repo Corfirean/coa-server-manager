@@ -57,12 +57,24 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) && id != "." && id != ".."
 }
 
+pub fn cache_key(id: &str) -> String {
+    if id.len() <= 20 {
+        return id.to_string();
+    }
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(id.as_bytes());
+    let hex = format!("{:x}", h.finalize());
+    format!("{}-{}", &id[..12], &hex[..7])
+}
+
 fn paths(realm_root: &Path, id: &str) -> Result<(PathBuf, PathBuf, PathBuf)> {
     if !valid_id(id) {
         return Err(Error::Invalid(format!("Invalid module id for the build cache: {id}")));
     }
+    let key = cache_key(id);
     let r = root(realm_root);
-    Ok((r.join(id), r.join(format!("{id}.tar.zst")), r.join(format!("{id}.json"))))
+    Ok((r.join(&key), r.join(format!("{key}.tar.zst")), r.join(format!("{key}.json"))))
 }
 
 fn now() -> i64 {

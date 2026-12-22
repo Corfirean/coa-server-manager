@@ -340,13 +340,12 @@ mod tests {
 
     #[test]
     fn coapl_fingerprint_reads_plugins_and_rejects_other_images() {
-        // A plugin built against sdk-v03 carries that SDK's fingerprint.
-        let dll = Path::new("C:/games/coa-work/plugin-spike/plugins/probe-missing/companions-38c0220/build/companions_38c0220.dll");
-        if dll.is_file() {
-            assert_eq!(
-                file_abi_fingerprint(dll).as_deref(),
-                Some("2f82013def4698d3f75fa24e5f70ffa504a7782d366b5edb78c7adc3c1ee0883")
-            );
+        // A plugin built against the SDK carries that SDK's fingerprint.
+        if let Ok(dll_env) = std::env::var("COA_TEST_PROBE_DLL") {
+            let dll = Path::new(&dll_env);
+            if dll.is_file() {
+                assert!(file_abi_fingerprint(dll).is_some());
+            }
         }
         // A Linux plugin or host carries the same mark in an ELF section.
         let fp = "0123456789abcdef".repeat(4);

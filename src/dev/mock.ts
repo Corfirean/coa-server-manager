@@ -60,8 +60,9 @@ export {};
       if(cmd==="check_database") return [{realm, migrations:[],problems:[],full_schema:false}];
       if(cmd==="repair_server") { if(running) throw new Error("Stop the server before repairing it."); return {restored:[],applied:[],backup:"demo-before-repair",database:[{realm,migrations:[],problems:[],full_schema:false}],error:null}; }
       if(cmd==="realm_select"){await new Promise(r=>setTimeout(r,600));realm=args.mode;rebornCreated ||= realm==="reborn";wildcardCreated ||= realm==="wildcard";modState.companions=realm==="coa";return {active:realm,wildcard_created:wildcardCreated,reborn_created:rebornCreated,reborn_supported:true,supported:true,recovery_pending:false,simultaneous,secondary_world_port:simultaneous?8086:null,secondary_running:simultaneous&&running,with_reborn:withReborn,reborn_world_port:withReborn?8087:null,reborn_running:withReborn&&running};}
-      if(cmd==="remote_connection") return {host:remoteHost,client_path:null};
-      if(cmd==="remote_connect") { remoteHost=args.host.trim(); localStorage.setItem("demo-remote-host",remoteHost); return {host:remoteHost,client_path:null}; }
+      if(cmd==="remote_connection") return {host:remoteHost,client_path:null,saved_hosts:(window as any).__savedHosts??[]};
+      if(cmd==="remote_connect") { remoteHost=args.host.trim(); localStorage.setItem("demo-remote-host",remoteHost); return {host:remoteHost,client_path:null,saved_hosts:(window as any).__savedHosts??[]}; }
+      if(cmd==="remote_save_hosts") { (window as any).__savedHosts=args.hosts; return {host:remoteHost,client_path:null,saved_hosts:args.hosts}; }
       if(cmd==="play") return {ok:true,exit_code:null,code:null,human:null,output:""};
       if(cmd==="list_servers") return added?[{id:"1",name:"CoA-Repack",path:report.path}]:[];
       if(cmd==="scan_server") return report;
@@ -126,8 +127,11 @@ export {};
       if(cmd==="account_set_access"){const a=(window as any).__acc.find((x: any)=>x.name===args.name);if(a)a.access=args.level;return null;}
       if(cmd==="account_set_password") return null;
       if(cmd==="account_rename"){const a=(window as any).__acc.find((x: any)=>x.name===args.name);if(a)a.name=String(args.newName).toUpperCase();return null;}
-      if(cmd==="client_info"){const c=(window as any).__client??"none";return c==="none"?null:{path:"C:\\games\\CoA Client",executable:"Ascension.exe",realmlists:[{path:"x",host:args.id==="@remote-client"?remoteHost:"127.0.0.1"}],addon:{installed:true,version:"1",up_to_date:true},other_addons:2};}
-      if(cmd==="set_client"){(window as any).__client="foreign";return {path:args.path,executable:"Ascension.exe",realmlists:[],addon:{installed:false,version:null,up_to_date:null},other_addons:0};}
+      if(cmd==="client_info"){const c=(window as any).__client??"none";return c==="none"?null:{path:"C:\\games\\CoA Client",executable:"Ascension.exe",realmlists:[{path:"x",host:args.id==="@remote-client"?remoteHost:"127.0.0.1"}],addon:{installed:true,version:"1",up_to_date:true},other_addons:2,other_addon_names:["AtlasLoot","Recount"],disk_free_bytes:120*2**30};}
+      if(cmd==="client_dxvk_status") return {vulkan_available:true,vulkan_api_version:"1.3.280",dxvk_present:true,dxvk_disabled:false,enhancements_present:true,enhancements_disabled:false};
+      if(cmd==="client_clear_cache") return 4;
+      if(cmd==="client_open_folder"||cmd==="client_open_addons_folder") return null;
+      if(cmd==="set_client"){(window as any).__client="foreign";return {path:args.path,executable:"Ascension.exe",realmlists:[],addon:{installed:false,version:null,up_to_date:null},other_addons:0,other_addon_names:[],disk_free_bytes:120*2**30};}
       if(cmd==="plugin:event|listen"){const w=window as any;(w.__handlers??={})[args.event]=[...(w.__handlers[args.event]??[]),args.handler];return 1;}
       if(cmd==="plugin:event|unlisten") return null;
       throw new Error("unmocked "+cmd);

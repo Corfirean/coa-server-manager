@@ -292,6 +292,46 @@ fn settings_files(old: &Path) -> Vec<String> {
 
 /// Copy the old server's data into `new`, a server just installed and not yet started by anyone.
 pub fn copy_data(old: &Path, new: &Path, progress: &dyn Fn(&str)) -> Result<CopyReport> {
+    copy_data_with_options(old, new, false, progress)
+}
+
+fn allocate_distinct_ports() -> Result<[u16; 4]> {
+    let mut ports = Vec::with_capacity(4);
+    for _ in 0..32 {
+        if ports.len() == 4 {
+            break;
+        }
+        let p = crate::install::free_port()?;
+        if !ports.contains(&p) {
+            ports.push(p);
+        }
+    }
+    if ports.len() != 4 {
+        return Err(Error::Invalid("Could not allocate 4 distinct free ports".into()));
+    }
+    Ok([ports[0], ports[1], ports[2], ports[3]])
+}
+
+fn apply_free_ports_to_repack(repack: &mut serde_json::Value) -> Result<[u16; 4]> {
+    let ports = allocate_distinct_ports()?;
+    let obj = repack
+        .as_object_mut()
+        .ok_or_else(|| Error::Invalid("repack.json root must be a JSON object".into()))?;
+    obj.insert("mysqlPort".into(), serde_json::json!(ports[0]));
+    obj.insert("authPort".into(), serde_json::json!(ports[1]));
+    obj.insert("worldPort".into(), serde_json::json!(ports[2]));
+    obj.insert("raPort".into(), serde_json::json!(ports[3]));
+    Ok(ports)
+}
+
+/// Copy the old server's data into `new`, optionally assigning fresh free TCP ports in `repack.json`
+/// so the copied server can run side-by-side with the classic server without port conflicts.
+pub fn copy_data_with_options(
+    old: &Path,
+    new: &Path,
+    assign_free_ports: bool,
+    progress: &dyn Fn(&str),
+) -> Result<CopyReport> {
     if !is_classic(old) {
         return Err(Error::Invalid("Only a server with the classic core is copied.".into()));
     }
@@ -370,6 +410,9 @@ pub fn copy_data(old: &Path, new: &Path, progress: &dyn Fn(&str)) -> Result<Copy
         for (k, v) in src {
             dst.insert(k.clone(), v.clone());
         }
+    }
+    if assign_free_ports {
+        apply_free_ports_to_repack(&mut repack)?;
     }
     fsx::atomic_write_json(&new.join("Settings/repack.json"), &repack)?;
     let _ = fs::remove_dir_all(&work);
@@ -517,5 +560,24 @@ mod tests {
     fn a_folder_without_a_core_is_not_classic() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!is_classic(dir.path()));
+    }
+
+    #[test]
+    fn free_port_assignment_populates_four_distinct_ports() {
+        let mut repack = serde_json::json!({
+            "mysqlPort": 3306,
+            "authPort": 3724,
+            "worldPort": 8085,
+            "raPort": 3443,
+            "other": "kept"
+        });
+        let ports = apply_free_ports_to_repack(&mut repack).unwrap();
+        let uniq: std::collections::BTreeSet<u16> = ports.into_iter().collect();
+        assert_eq!(uniq.len(), 4);
+        assert_eq!(repack["mysqlPort"], ports[0]);
+        assert_eq!(repack["authPort"], ports[1]);
+        assert_eq!(repack["worldPort"], ports[2]);
+        assert_eq!(repack["raPort"], ports[3]);
+        assert_eq!(repack["other"], "kept");
     }
 }

@@ -9,6 +9,7 @@ import { CLIENT_SITE, ClientDialog } from "@/screens/ClientDialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useHuman, useT } from "@/i18n";
+import { formatBytes } from "@/lib/utils";
 
 export function ClientCard({ serverId, remote = false }: { serverId: string; remote?: boolean }) {
   const t = useT();
@@ -70,6 +71,14 @@ export function ClientCard({ serverId, remote = false }: { serverId: string; rem
         <>
           <p className="selectable mt-1 break-all text-sm text-muted">{info.path}</p>
           <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt className="text-muted">{t("client.executable")}</dt>
+            <dd className="font-mono text-xs text-ink">{info.executable}</dd>
+            {info.disk_free_bytes != null && (
+              <>
+                <dt className="text-muted">{t("client.freeSpace")}</dt>
+                <dd>{formatBytes(info.disk_free_bytes)}</dd>
+              </>
+            )}
             <dt className="text-muted">{t("client.connectsTo")}</dt>
             <dd>
               {hosts.length ? hosts.filter(Boolean).join(", ") : "—"}
@@ -79,7 +88,6 @@ export function ClientCard({ serverId, remote = false }: { serverId: string; rem
             <dd>{t("client.leftAsIs", { n: info.other_addons })}</dd>
           </dl>
           <ClientGraphics key={info.path} serverId={serverId} />
-          <AddonCatalog key={"addons-" + info.path} serverId={serverId} companions={remote ? null : info.addon} onCompanionsInstalled={() => void refresh()} />
           <div className="mt-4 flex flex-wrap gap-2">
             {!remote && !pointsLocal && (
               <Button size="sm" disabled={busy} onClick={() => void run(async () => { await api.setRealmlist(serverId, "127.0.0.1"); return t("client.pointedNote"); })}>
@@ -92,9 +100,19 @@ export function ClientCard({ serverId, remote = false }: { serverId: string; rem
               </Button>
             )}
             {remote && <Button size="sm" disabled={busy} onClick={() => void run(() => api.customRacesInstall(serverId))}>{t("client.races.install")}</Button>}
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { const n = await api.clientClearCache(serverId); return t("client.cacheCleared", { n }); })}>{t("client.clearCacheNow")}</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void api.clientOpenFolder(serverId).catch((e) => setError(asUiError(e)))}>{t("client.openFolder")}</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void choose()}>{t("client.changeFolder")}</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void api.openLink(CLIENT_SITE).catch((e) => setError(asUiError(e)))}>{t("client.getFromSite")}</Button>
           </div>
+          <AddonCatalog
+            key={"addons-" + info.path}
+            serverId={serverId}
+            companions={remote ? null : info.addon}
+            otherAddonNames={info.other_addon_names ?? []}
+            onOpenAddonsFolder={() => void api.clientOpenAddonsFolder(serverId).catch((e) => setError(asUiError(e)))}
+            onCompanionsInstalled={() => void refresh()}
+          />
         </>
       )}
       {patchProgress && <p className="mt-3 text-sm text-muted" role="status">{patchProgress}</p>}
