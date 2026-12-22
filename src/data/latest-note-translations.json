@@ -100,7 +100,12 @@
       "Custom Races patch buttons are back on the module card": "Кнопки патча Custom Races вернулись на карточку модуля",
       "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Включение SQUID Playerbots теперь устанавливает их, а не оставляет сервер без ботов",
       "A module that is switched on but not installed is shown with an Install button": "Включённый, но не установленный модуль виден на странице модулей с кнопкой установки",
-      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime и Playerbot Characters можно устанавливать и удалять, как остальные модули"
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime и Playerbot Characters можно устанавливать и удалять, как остальные модули",
+      "Updates continue after an interrupted download, and GitHub buttons open again": "Обновления продолжаются после прерванной загрузки, а кнопки GitHub снова открываются",
+      "Stop or restart the world without stopping the database": "Останавливайте и перезапускайте мир, не останавливая базу данных",
+      "Run your own command before or after the server starts or stops": "Запускайте свою команду до или после запуска и остановки сервера",
+      "A new Events page switches holidays and other in-game events": "Новая страница «События» включает праздники и другие игровые события",
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Управление сборкой модулей, предпросмотр SQL, прослойки совместимости, новый экран модулей и 23 аддона"
     },
     "de": {
       "The game client link points to the new community site address, coa-core.org": "Der Link zum Spielclient führt jetzt zur neuen Adresse der Community-Website, coa-core.org",
@@ -202,7 +207,12 @@
       "Custom Races patch buttons are back on the module card": "Die Patch-Schaltflächen für Custom Races sind zurück auf der Modulkarte",
       "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Das Einschalten von SQUID Playerbots installiert sie, statt den Server ohne Bots zu lassen",
       "A module that is switched on but not installed is shown with an Install button": "Ein eingeschaltetes, aber nicht installiertes Modul wird mit einer Schaltfläche zum Installieren angezeigt",
-      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime und Playerbot Characters lassen sich wie andere Module installieren und entfernen"
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime und Playerbot Characters lassen sich wie andere Module installieren und entfernen",
+      "Updates continue after an interrupted download, and GitHub buttons open again": "Updates laufen nach einem unterbrochenen Download weiter, und die GitHub-Schaltflächen öffnen sich wieder",
+      "Stop or restart the world without stopping the database": "Welt stoppen oder neu starten, ohne die Datenbank zu beenden",
+      "Run your own command before or after the server starts or stops": "Eigenen Befehl vor oder nach dem Starten oder Stoppen des Servers ausführen",
+      "A new Events page switches holidays and other in-game events": "Die neue Seite „Events“ schaltet Feiertage und andere Spielereignisse",
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Steuerung der Modul-Builds, SQL-Vorschau, Kompatibilitätsschichten, neu gegliederte Modulseite und 23 Addons"
     },
     "fr": {
       "The game client link points to the new community site address, coa-core.org": "Le lien vers le client du jeu mène à la nouvelle adresse du site de la communauté, coa-core.org",
@@ -304,7 +314,12 @@
       "Custom Races patch buttons are back on the module card": "Les boutons du patch Custom Races sont de retour sur la carte du module",
       "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Activer SQUID Playerbots les installe désormais au lieu de laisser le serveur sans bots",
       "A module that is switched on but not installed is shown with an Install button": "Un module activé mais non installé s’affiche avec un bouton d’installation",
-      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime et Playerbot Characters s’installent et se suppriment comme les autres modules"
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime et Playerbot Characters s’installent et se suppriment comme les autres modules",
+      "Updates continue after an interrupted download, and GitHub buttons open again": "Les mises à jour reprennent après un téléchargement interrompu et les boutons GitHub s’ouvrent à nouveau",
+      "Stop or restart the world without stopping the database": "Arrêtez ou redémarrez le monde sans arrêter la base de données",
+      "Run your own command before or after the server starts or stops": "Exécutez votre propre commande avant ou après le démarrage ou l’arrêt du serveur",
+      "A new Events page switches holidays and other in-game events": "La nouvelle page Événements gère les fêtes et autres événements du jeu",
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Contrôle de la compilation des modules, aperçu SQL, couches de compatibilité, interface réorganisée et 23 addons"
     },
     "es": {
       "The game client link points to the new community site address, coa-core.org": "El enlace al cliente del juego apunta a la nueva dirección del sitio de la comunidad, coa-core.org",
@@ -406,7 +421,12 @@
       "Custom Races patch buttons are back on the module card": "Los botones del parche de Custom Races vuelven a la tarjeta del módulo",
       "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "Activar SQUID Playerbots ahora los instala en lugar de dejar el servidor sin bots",
       "A module that is switched on but not installed is shown with an Install button": "Un módulo activado pero no instalado se muestra con un botón para instalarlo",
-      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime y Playerbot Characters se instalan y se eliminan como los demás módulos"
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter, Auction House Bot, TimeIsTime y Playerbot Characters se instalan y se eliminan como los demás módulos",
+      "Updates continue after an interrupted download, and GitHub buttons open again": "Las actualizaciones continúan tras una descarga interrumpida y los botones de GitHub vuelven a abrirse",
+      "Stop or restart the world without stopping the database": "Detén o reinicia el mundo sin detener la base de datos",
+      "Run your own command before or after the server starts or stops": "Ejecuta tu propio comando antes o después de iniciar o detener el servidor",
+      "A new Events page switches holidays and other in-game events": "La nueva página Eventos activa las festividades y otros eventos del juego",
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Control de compilación de módulos, vista previa de SQL, capas de compatibilidad, interfaz modular y 23 addons"
     },
     "zh": {
       "The game client link points to the new community site address, coa-core.org": "游戏客户端链接现指向社区网站的新地址 coa-core.org",
@@ -508,7 +528,12 @@
       "Custom Races patch buttons are back on the module card": "自定义种族补丁按钮回到了模块卡片上",
       "Switching on SQUID Playerbots installs them instead of leaving the server without bots": "启用 SQUID Playerbots 时会自动安装，不再让服务器失去机器人",
       "A module that is switched on but not installed is shown with an Install button": "已启用但未安装的模块会显示安装按钮",
-      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter、Auction House Bot、TimeIsTime 和 Playerbot Characters 可像其他模块一样安装和移除"
+      "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules": "NPC Enchanter、Auction House Bot、TimeIsTime 和 Playerbot Characters 可像其他模块一样安装和移除",
+      "Updates continue after an interrupted download, and GitHub buttons open again": "下载中断后更新可以继续，GitHub 按钮也恢复打开",
+      "Stop or restart the world without stopping the database": "停止或重启世界服务器时无需停止数据库",
+      "Run your own command before or after the server starts or stops": "在服务器启动或停止前后运行你自己的命令",
+      "A new Events page switches holidays and other in-game events": "新的“活动”页面可开关节日和其他游戏内活动",
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "模块编译控制、SQL 预览、兼容层、重新划分的模块界面和 23 个插件"
     }
   },
   "server": {

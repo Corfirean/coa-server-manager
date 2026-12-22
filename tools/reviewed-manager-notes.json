@@ -1,8 +1,10 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "notes": [
-    "Switching on SQUID Playerbots installs them instead of leaving the server without bots",
-    "A module that is switched on but not installed is shown with an Install button",
-    "NPC Enchanter, Auction House Bot, TimeIsTime and Playerbot Characters can be installed and removed like other modules"
+    "Updates continue after an interrupted download, and GitHub buttons open again",
+    "Stop or restart the world without stopping the database",
+    "Run your own command before or after the server starts or stops",
+    "A new Events page switches holidays and other in-game events",
+    "Module build controls, SQL preview, compat shims, modular UI and 23 addons"
   ]
 }
