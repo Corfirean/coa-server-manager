@@ -793,6 +793,14 @@ async fn stop_server(
     run_verb(&state, id, Verb::StopAll).await
 }
 
+#[tauri::command]
+async fn stop_world_server(
+    state: State<'_, AppState>,
+    id: String,
+) -> std::result::Result<DriverOutcome, UiError> {
+    run_verb(&state, id, Verb::StopWorld).await
+}
+
 #[derive(Serialize)]
 struct PresetInfo {
     id: String,
@@ -3853,6 +3861,7 @@ pub fn run() {
             server_status,
             start_server,
             stop_server,
+            stop_world_server,
             force_stop_server,
             get_settings,
             save_settings,

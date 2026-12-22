@@ -16,6 +16,8 @@ pub enum Action {
     StartAuth,
     StartWorld,
     StopAll,
+    /// Stop the world and authserver as [`Action::StopAll`] does; MySQL keeps running.
+    StopWorld,
     /// Stop the world without its console first (unsaved progress is lost), then everything else.
     ForceStopAll,
     Prepare,
@@ -30,6 +32,7 @@ impl Action {
             Action::StartAuth => "start-auth",
             Action::StartWorld => "start-world",
             Action::StopAll => "stop-all",
+            Action::StopWorld => "stop-world",
             Action::ForceStopAll => "force-stop-all",
             Action::Prepare => "prepare",
         }
@@ -42,6 +45,7 @@ impl Action {
             Action::StartAuth,
             Action::StartWorld,
             Action::StopAll,
+            Action::StopWorld,
             Action::ForceStopAll,
             Action::Prepare,
         ]
@@ -57,6 +61,7 @@ pub fn run(root: &Path, cfg: &Settings, offset: i32, action: Action, supervisor:
         // Shutdown uses the existing client and console settings: the templates may be exactly what a recovery
         // needs to replace, so nothing is rendered.
         Action::StopAll => return services::stop_all(root, cfg, progress),
+        Action::StopWorld => return services::stop_world(root, cfg, progress),
         Action::ForceStopAll => return services::force_stop_all(root, cfg, progress),
         _ => {}
     }
@@ -100,4 +105,26 @@ pub fn run(root: &Path, cfg: &Settings, offset: i32, action: Action, supervisor:
         world::start_world(root, cfg, offset, supervisor, progress)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Action;
+
+    #[test]
+    fn every_action_parses_back_from_its_name() {
+        for action in [
+            Action::StartAll,
+            Action::StartMysql,
+            Action::StartAuth,
+            Action::StartWorld,
+            Action::StopAll,
+            Action::StopWorld,
+            Action::ForceStopAll,
+            Action::Prepare,
+        ] {
+            assert_eq!(Action::parse(action.name()), Some(action));
+        }
+        assert_eq!(Action::parse("stop-world"), Some(Action::StopWorld));
+    }
 }
