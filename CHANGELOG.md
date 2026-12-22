@@ -8,6 +8,18 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 1.0.5 — 2026-12-22
+
+- Stop or restart the world without stopping the database.
+- Run your own command before or after the server starts or stops.
+- A new Events page switches holidays and other in-game events.
+- Linux server install, module analysis and startup now work reliably.
+- Confirming module SQL migrations now applies them to the database.
+- Module build controls, SQL preview, compat shims, modular UI and 23 addons.
+- Updates continue after an interrupted download, and GitHub buttons open again.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.5) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v1.0.4...v1.0.5)
+
 ## 1.0.4 — 2026-12-19
 
 - A module that is switched on but not installed is shown with an Install button.

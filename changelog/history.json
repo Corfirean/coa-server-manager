@@ -218,11 +218,14 @@
     "Corfirean/coa-server-manager:20261125-custom-races-2-0-3-client.md",
     "Corfirean/coa-server-manager:20261129-custom-races-2-0-6-client.md",
     "Corfirean/coa-server-manager:20261129-restart-waits-for-the-old-world.md",
+    "Corfirean/coa-server-manager:20261130-stop-world-keep-database.md",
+    "Corfirean/coa-server-manager:20261201-server-hooks.md",
     "Corfirean/coa-server-manager:20261208-client-site-link.md",
     "Corfirean/coa-server-manager:20261210-docker-server-updates.md",
     "Corfirean/coa-server-manager:20261210-linux-module-builder.md",
     "Corfirean/coa-server-manager:20261210-linux-modules-page.md",
     "Corfirean/coa-server-manager:20261210-linux-preview-channel.md",
+    "Corfirean/coa-server-manager:20261210-switch-in-game-events-from-the-manager.md",
     "Corfirean/coa-server-manager:20261214-linux-named-preview-package.md",
     "Corfirean/coa-server-manager:20261214-linux-release-sql-modules.md",
     "Corfirean/coa-server-manager:20261215-custom-races-2-0-7-client.md",
@@ -236,9 +239,13 @@
     "Corfirean/coa-server-manager:20261218-plugin-registry-sdk-folder.md",
     "Corfirean/coa-server-manager:20261218-races-patch-card-buttons.md",
     "Corfirean/coa-server-manager:20261218-unavailable-module-label.md",
+    "Corfirean/coa-server-manager:20261219-linux-install-modules-and-startup.md",
     "Corfirean/coa-server-manager:20261219-missing-module-notice.md",
+    "Corfirean/coa-server-manager:20261219-module-sql-migrations-on-install.md",
     "Corfirean/coa-server-manager:20261219-modules-can-be-removed.md",
-    "Corfirean/coa-server-manager:20261219-modules-install-when-switched-on.md"
+    "Corfirean/coa-server-manager:20261219-modules-install-when-switched-on.md",
+    "Corfirean/coa-server-manager:20261219-port-hardening-sql-ui-and-addons.md",
+    "Corfirean/coa-server-manager:20261222-update-journal-and-links.md"
   ],
   "releases": [
     {
@@ -1172,6 +1179,23 @@
       ],
       "commit": "022bd1907459d9a6b481ad2da14f71938d902774",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.3...v1.0.4"
+    },
+    {
+      "tag": "v1.0.5",
+      "version": "1.0.5",
+      "date": "2026-12-22",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.5",
+      "notes": [
+        "Stop or restart the world without stopping the database",
+        "Run your own command before or after the server starts or stops",
+        "A new Events page switches holidays and other in-game events",
+        "Linux server install, module analysis and startup now work reliably",
+        "Confirming module SQL migrations now applies them to the database",
+        "Module build controls, SQL preview, compat shims, modular UI and 23 addons",
+        "Updates continue after an interrupted download, and GitHub buttons open again"
+      ],
+      "commit": "ff20b3b1550d9591d83f230a7dd650a69c15aaa2",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.4...v1.0.5"
     }
   ]
 }
