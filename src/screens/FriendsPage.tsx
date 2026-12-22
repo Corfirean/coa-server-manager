@@ -317,7 +317,8 @@ export function FriendsPage({ serverId }: { serverId: string }) {
           disabled={!!busy}
           onClick={() =>
             void run("restart", async () => {
-              await api.stop(serverId);
+              const stopped = await api.stop(serverId);
+              if (!stopped.ok) throw { human: stopped.human, technical: stopped.output };
               await api.start(serverId);
               setNeedsRestart(false);
             })

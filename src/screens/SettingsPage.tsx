@@ -382,7 +382,8 @@ export function SettingsPage(props: {
   async function restartNow() {
     setBusy(true);
     try {
-      await api.stop(serverId);
+      // A "before stop" hook can cancel the stop; then the server is left as it was.
+      if (!(await api.stop(serverId)).ok) return;
       await api.start(serverId);
       setSaved(null);
       setRunning(true);

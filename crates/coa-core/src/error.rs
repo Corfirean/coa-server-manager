@@ -70,6 +70,7 @@ pub enum ErrorCode {
     CompanionTemplatesMissing,
     BotModulesConflict,
     CompanionCommandUnsupported,
+    HookFailed,
     Unknown,
 }
 
@@ -130,6 +131,11 @@ impl ErrorCode {
                 "Not enough free disk space",
                 "Free up some space or choose another drive, then try again.",
                 &[ChooseAnotherFolder, Retry],
+            ),
+            ErrorCode::HookFailed => (
+                "A hook stopped this action",
+                "A hook set in Settings failed, so the Manager did not go on. Its output is in the details.",
+                &[ShowDetails],
             ),
             ErrorCode::OperationInProgress => (
                 "Another action is still in progress",

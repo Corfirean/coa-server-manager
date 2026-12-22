@@ -69,10 +69,16 @@ export {};
       if(cmd==="modular_copy_preview"){await new Promise(r=>setTimeout(r,400));const p=String(args.path);if(!/repack|server/i.test(p))return {path:p,classic:false,modular:false,version:null,database:"missing",accounts:null,characters:null,schemas:[],database_bytes:0,config_files:[],extra_worlds:[]};const run=!/stopped/i.test(p);return {path:p,classic:true,modular:false,version:"0.261108.95",database:run?"running":"stopped",accounts:run?12:null,characters:run?37:null,schemas:run?["acore_auth","acore_characters","acore_playerbots","acore_world"]:[],database_bytes:6.3*2**30,config_files:["Core/configs/modules/mod-coa-content-scaling.conf","Core/configs/modules/playerbots.conf","Settings/realm-profile.json"],extra_worlds:run?[]:["secondary"]};}
       if(cmd==="add_server"){added=true;return {id:"1",name:"CoA-Repack",path:report.path};}
       if(cmd==="server_status"){const s=running?"running":"stopped";return {observed:{mysql:svc("mysql",3307,running||dbOnly?"running":"stopped"),auth:svc("auth",3724,s),world:svc("world",8085,s),secondary_world:simultaneous?svc("world-secondary",8086,s):null,reborn_world:withReborn?svc("world-reborn",8087,s):null},busy:false,path_exists:true};}
-      if(cmd==="start_server"){await new Promise((r: any)=>setTimeout(r,1500));running=true;dbOnly=false;return {ok:true,exit_code:0,code:null,human:null,output:""};}
+      // Demo hooks: a hook whose command contains "fail" fails, so both outcomes can be tried.
+      if(cmd==="server_hooks") return (window as any).__hooks ?? {beforeStart:"",afterStart:"",beforeStop:"",afterStop:"",timeoutSecs:60};
+      if(cmd==="server_hooks_save"){const h=args.hooks;if(h.timeoutSecs<1||h.timeoutSecs>3600) throw new Error("The hook timeout must be between 1 and 3600 seconds.");(window as any).__hooks={...h,beforeStart:h.beforeStart.trim(),afterStart:h.afterStart.trim(),beforeStop:h.beforeStop.trim(),afterStop:h.afterStop.trim()};return (window as any).__hooks;}
+      if(cmd==="start_server"||cmd==="stop_server"||cmd==="stop_world_server"){
+        const h=(window as any).__hooks ?? {};const start=cmd==="start_server";const before:string=(start?h.beforeStart:h.beforeStop)??"";const after:string=(start?h.afterStart:h.afterStop)??"";
+        if(before.includes("fail")) return {ok:false,exit_code:1,code:"hook_failed",human:{code:"hook_failed",title:"",message:"",actions:["show_details"]},output:`The ${start?"before-start":"before-stop"} hook exited with code 1.\nDemo hook output`,hook_warning:null};
+        await new Promise((r: any)=>setTimeout(r,1500));dbOnly=cmd==="stop_world_server"&&(running||dbOnly);running=start;
+        return {ok:true,exit_code:0,code:null,human:null,output:"",hook_warning:after.includes("fail")?`The ${start?"after-start":"after-stop"} hook exited with code 1.\nDemo hook output`:null};
+      }
       if(cmd==="force_stop_server"){running=false;dbOnly=false;return {ok:true,exit_code:0,code:null,human:null,output:""};}
-      if(cmd==="stop_server"){await new Promise((r: any)=>setTimeout(r,1500));running=false;dbOnly=false;return {ok:true,exit_code:0,code:null,human:null,output:""};}
-      if(cmd==="stop_world_server"){await new Promise((r: any)=>setTimeout(r,1500));dbOnly=running||dbOnly;running=false;return {ok:true,exit_code:0,code:null,human:null,output:""};}
       if(cmd.startsWith("plugin:dialog")) return "C:\\games\\CoA-Repack";
       if(cmd==="get_settings"){const sc=args?.scope==="server"?serverSchema:botsSchema;return {scope:args?.scope,categories:sc.categories,settings:(sc.settings as any[]).map(x=>({...x,options:x.options??[],value:x.default,is_default:true,present:true,problem:null,drift:false})),unknown_keys:3,drift_keys:[],files:[]};}
       if(cmd==="list_presets"){const pr=args?.scope==="server"?serverPresets:botsPresets;return (pr.presets as any[]).map(p=>({id:p.id,title:p.title,description:p.description}));}
