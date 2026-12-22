@@ -302,6 +302,7 @@ fn start(d: &dyn Docker, root: &Path, cfg: &Config, with_game: bool, log: &mut L
     // A stop by `docker stop` or `server shutdown` (code 0) is never restarted.
     let _ = docker(d, &["update", "--restart", "on-failure:3", &n.world], QUICK);
 
+    clear_realm_invalid_flag(d, &n, &secrets, realm, log);
     if !state.get(&n.auth).is_some_and(Container::running) {
         remove(d, &n.auth);
         let mut call = Call::new(&[], Duration::from_secs(60));
@@ -323,21 +324,14 @@ fn start(d: &dyn Docker, root: &Path, cfg: &Config, with_game: bool, log: &mut L
     Ok(())
 }
 
-/// The auth server marks every realm offline when it starts, and the world server (already up, see the order above) only
-/// puts itself back after its next uptime update, ten minutes later by default: until then the client shows "Realm is
-/// Offline". The world is known to be listening here, so say so for the realm it serves. The other realm of a Wildcard
-/// install keeps the offline flag it is given on purpose (`realms::setup_realmlist`).
-fn mark_realm_online(
+fn exec_root_sql(
     d: &dyn Docker,
     n: &Names,
     secrets: &Secrets,
-    realm: crate::realms::Mode,
+    sql: &str,
+    context: &str,
     log: &mut Log,
 ) {
-    let sql = format!(
-        "UPDATE acore_auth.realmlist SET flag = flag & ~2 WHERE id = {};",
-        realm.realm_id()
-    );
     let mut call = Call::new(
         &[
             "exec",
@@ -356,12 +350,57 @@ fn mark_realm_online(
     call.stdin = Some(sql.as_bytes());
     match d.run(&call) {
         Ok(o) if o.ok() => {}
-        Ok(o) => log.say(format!(
-            "the realm could not be marked online: {}",
-            o.text().trim()
-        )),
-        Err(e) => log.say(format!("the realm could not be marked online: {e}")),
+        Ok(o) => log.say(format!("{context}: {}", o.text().trim())),
+        Err(e) => log.say(format!("{context}: {e}")),
     }
+}
+
+/// Baseline packages may leave `REALM_FLAG_INVALID` (bit 0) set in `acore_auth.realmlist`, which makes `authserver`
+/// refuse to start with "No valid realms specified". Clear it before starting `authserver`.
+fn clear_realm_invalid_flag(
+    d: &dyn Docker,
+    n: &Names,
+    secrets: &Secrets,
+    realm: crate::realms::Mode,
+    log: &mut Log,
+) {
+    let sql = format!(
+        "UPDATE acore_auth.realmlist SET flag = flag & ~1 WHERE id = {};",
+        realm.realm_id()
+    );
+    exec_root_sql(
+        d,
+        n,
+        secrets,
+        &sql,
+        "the realm invalid flag could not be cleared",
+        log,
+    );
+}
+
+/// The auth server marks every realm offline when it starts, and the world server (already up, see the order above) only
+/// puts itself back after its next uptime update, ten minutes later by default: until then the client shows "Realm is
+/// Offline". The world is known to be listening here, so say so for the realm it serves. The other realm of a Wildcard
+/// install keeps the offline flag it is given on purpose (`realms::setup_realmlist`).
+fn mark_realm_online(
+    d: &dyn Docker,
+    n: &Names,
+    secrets: &Secrets,
+    realm: crate::realms::Mode,
+    log: &mut Log,
+) {
+    let sql = format!(
+        "UPDATE acore_auth.realmlist SET flag = flag & ~3 WHERE id = {};",
+        realm.realm_id()
+    );
+    exec_root_sql(
+        d,
+        n,
+        secrets,
+        &sql,
+        "the realm could not be marked online",
+        log,
+    );
 }
 
 fn remove(d: &dyn Docker, name: &str) {
@@ -374,6 +413,7 @@ fn run_container(d: &dyn Docker, call: &Call, name: &str, log: &mut Log) -> Step
         .run(call)
         .or_else(|e| fail(ErrorCode::DockerUnavailable, e.to_string()))?;
     if !o.ok() {
+        remove(d, name);
         let text = o.text();
         let code = if text.contains("port is already allocated")
             || text.contains("address already in use")
@@ -526,7 +566,7 @@ fn db_args(cfg: &Config, n: &Names, owner: Option<&str>) -> Vec<String> {
     ]);
     a.extend(["--stop-timeout".into(), "60".into()]);
     a.push(cfg.mysql_image.clone());
-    if cfg.mysql_data.is_some() {
+    if cfg.mysql_data.is_some() || cfg.lower_case_table_names {
         a.push("--lower-case-table-names=1".into());
     }
     a
@@ -563,6 +603,7 @@ pub(crate) fn forced_variables() -> Vec<String> {
         mysql_image: "mysql:8.4".into(),
         data_dir: None,
         mysql_data: None,
+        lower_case_table_names: false,
     };
     let n = cfg.names();
     let mut found = Vec::new();
@@ -664,14 +705,41 @@ fn game_args(
     // the container and stops the server when it cannot find one.
     a.extend(env("AC_UPDATES_ENABLE_DATABASES", "0"));
     if kind == GameKind::World {
-        a.extend(["--volume".into(), format!("{}:{DATA}:ro", data.display())]);
+        let races = host.join("Data/dbc_races");
+        let needs_overlay = races.is_dir() && races != data.join("dbc_races");
+        if needs_overlay && !data.join("dbc_races").exists() {
+            // Mounting `dbc_races` inside a read-only `/srv/data` bind mount fails when the host folder lacks it
+            // (`mkdirat .../srv/data/dbc_races: read-only file system`). Mount each top-level entry separately so
+            // `/srv/data` stays a writable container mountpoint directory while every bind mount remains read-only.
+            let mut entries = std::fs::read_dir(data)
+                .ok()
+                .map(|rd| {
+                    rd.filter_map(|e| e.ok())
+                        .filter(|e| e.file_name() != "dbc_races")
+                        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            if entries.is_empty() {
+                a.extend(["--volume".into(), format!("{}:{DATA}:ro", data.display())]);
+            } else {
+                for (name, path) in entries {
+                    a.extend([
+                        "--volume".into(),
+                        format!("{}:{DATA}/{name}:ro", path.display()),
+                    ]);
+                }
+            }
+        } else {
+            a.extend(["--volume".into(), format!("{}:{DATA}:ro", data.display())]);
+        }
         let pbc = crate::modules::pbc::ASSET_DIR;
         let assets = host.join(pbc);
         if assets.is_dir() {
             a.extend(["--volume".into(), format!("{}:/srv/{pbc}:ro", assets.display())]);
         }
-        let races = host.join("Data/dbc_races");
-        if races.is_dir() && races != data.join("dbc_races") {
+        if needs_overlay {
             a.extend([
                 "--volume".into(),
                 format!("{}:{DATA}/dbc_races:ro", races.display()),
@@ -725,17 +793,22 @@ fn stop(d: &dyn Docker, cfg: &Config, log: &mut Log) -> Step<()> {
     let state = inspect(d, &[&n.db, &n.world, &n.auth])?;
     // Game servers first, the database last. The world server gets time to save every character.
     for (name, seconds) in [(&n.world, 180u64), (&n.auth, 30), (&n.db, 60)] {
-        if state.get(name).is_some_and(Container::running) {
-            let t = seconds.to_string();
-            let o = docker(
-                d,
-                &["stop", "--time", &t, name],
-                Duration::from_secs(seconds + 30),
-            )?;
-            if !o.ok() {
-                return fail(ErrorCode::StartupFailed, o.text());
+        if let Some(c) = state.get(name) {
+            if c.running() {
+                let t = seconds.to_string();
+                let o = docker(
+                    d,
+                    &["stop", "--time", &t, name],
+                    Duration::from_secs(seconds + 30),
+                )?;
+                if !o.ok() {
+                    return fail(ErrorCode::StartupFailed, o.text());
+                }
+                log.say(format!("stopped {name}"));
+            } else if c.status == "created" || c.status == "restarting" {
+                remove(d, name);
+                log.say(format!("removed {name}"));
             }
-            log.say(format!("stopped {name}"));
         }
     }
     Ok(())
@@ -820,6 +893,7 @@ fn status(name: &'static str, c: Option<&Container>, port: u16, ready: bool) -> 
     };
     let state = match c.status.as_str() {
         "running" if ready => ServiceState::Running,
+        "created" if c.exit_code != 0 => ServiceState::Crashed,
         "running" | "created" | "restarting" => ServiceState::Starting,
         // Stopped by `docker stop` (SIGTERM, then SIGKILL after the grace period) is a normal stop; anything else is a crash.
         "exited"
@@ -868,6 +942,8 @@ mod tests {
         calls: RefCell<Vec<Call2>>,
         running: RefCell<HashSet<String>>,
         exited: RefCell<BTreeMap<String, (i64, bool)>>,
+        created: RefCell<BTreeMap<String, i64>>,
+        exec_stdin: RefCell<Vec<String>>,
         network: RefCell<bool>,
         image: RefCell<bool>,
         logs: RefCell<String>,
@@ -893,6 +969,8 @@ mod tests {
                 calls: Default::default(),
                 running: Default::default(),
                 exited: Default::default(),
+                created: Default::default(),
+                exec_stdin: Default::default(),
                 network: RefCell::new(false),
                 image: RefCell::new(false),
                 logs: Default::default(),
@@ -937,6 +1015,10 @@ mod tests {
                 } else if let Some((code, oom)) = self.exited.borrow().get(n) {
                     items.push(format!(
                         r#"{{"Name":"/{n}","State":{{"Status":"exited","Running":false,"ExitCode":{code},"OOMKilled":{oom},"Pid":0,"StartedAt":"2026-10-02T12:27:26.892949316Z"}}}}"#
+                    ));
+                } else if let Some(code) = self.created.borrow().get(n) {
+                    items.push(format!(
+                        r#"{{"Name":"/{n}","State":{{"Status":"created","Running":false,"ExitCode":{code},"OOMKilled":false,"Pid":0,"StartedAt":"0001-01-01T00:00:00Z"}}}}"#
                     ));
                 } else {
                     missing = true;
@@ -1006,6 +1088,7 @@ mod tests {
                 ["rm", "-f", name] => {
                     self.running.borrow_mut().remove(*name);
                     self.exited.borrow_mut().remove(*name);
+                    self.created.borrow_mut().remove(*name);
                     out(0, "", "")
                 }
                 ["run", ..] => {
@@ -1027,7 +1110,14 @@ mod tests {
                     out(0, "containerid\n", "")
                 }
                 ["update", "--restart", _, _] => out(0, "", ""),
-                ["exec", ..] => out(0, "", ""),
+                ["exec", ..] => {
+                    if let Some(bytes) = call.stdin {
+                        self.exec_stdin
+                            .borrow_mut()
+                            .push(String::from_utf8_lossy(bytes).into_owned());
+                    }
+                    out(0, "", "")
+                }
                 ["stop", "--time", _, name] => {
                     self.running.borrow_mut().remove(*name);
                     self.exited
@@ -1111,14 +1201,16 @@ mod tests {
         let exec = sim.calls_of("exec");
         assert_eq!(
             exec.len(),
-            1,
-            "the realm is marked online once the auth server is up"
+            2,
+            "realm invalid flag is cleared before auth starts, then marked online once auth is up"
         );
-        assert!(exec[0].stdin && exec[0].env == [("MYSQL_PWD".to_string(), ROOT_PW.to_string())]);
-        assert!(
-            !exec[0].args.iter().any(|a| a.contains(ROOT_PW)),
-            "the password is not on the command line"
-        );
+        for call in &exec {
+            assert!(call.stdin && call.env == [("MYSQL_PWD".to_string(), ROOT_PW.to_string())]);
+            assert!(
+                !call.args.iter().any(|a| a.contains(ROOT_PW)),
+                "the password is not on the command line"
+            );
+        }
         assert!(
             at("build") < verbs.iter().rposition(|v| v.starts_with("run")).unwrap(),
             "the runtime image exists before the game servers"
@@ -1697,5 +1789,133 @@ mod tests {
             !crate::docker::is_docker(&root),
             "without the marker it is scanned as a repack"
         );
+    }
+
+    #[test]
+    fn world_mounts_data_entries_individually_when_dbc_races_missing_from_external_data_dir() {
+        let (_d, root) = server("t1");
+        let ext = _d.path().join("ext-data");
+        fs::create_dir_all(ext.join("dbc")).unwrap();
+        fs::create_dir_all(ext.join("maps")).unwrap();
+        fs::create_dir_all(root.join("Data/dbc_races")).unwrap();
+        let cfg = Config::load(&root).unwrap();
+        let n = cfg.names();
+        let args = game_args(&cfg, &n, GameKind::World, &root, &ext, 8085, 3443, None);
+        assert!(
+            !args.iter().any(|a| a.ends_with(":/srv/data:ro")),
+            "must not bind-mount /srv/data read-only when mounting dbc_races inside it: {args:?}"
+        );
+        let has_vol = |dst: &str| args.iter().any(|a| a.ends_with(dst));
+        assert!(has_vol(":/srv/data/dbc:ro"), "{args:?}");
+        assert!(has_vol(":/srv/data/maps:ro"), "{args:?}");
+        assert!(has_vol(":/srv/data/dbc_races:ro"), "{args:?}");
+    }
+
+    #[test]
+    fn world_keeps_single_data_mount_when_external_data_dir_already_has_dbc_races() {
+        let (_d, root) = server("t1");
+        let ext = _d.path().join("ext-data");
+        fs::create_dir_all(ext.join("dbc")).unwrap();
+        fs::create_dir_all(ext.join("dbc_races")).unwrap();
+        fs::create_dir_all(root.join("Data/dbc_races")).unwrap();
+        let cfg = Config::load(&root).unwrap();
+        let n = cfg.names();
+        let args = game_args(&cfg, &n, GameKind::World, &root, &ext, 8085, 3443, None);
+        assert!(args.iter().any(|a| a.ends_with(":/srv/data:ro")), "{args:?}");
+        assert!(
+            args.iter().any(|a| a.ends_with(":/srv/data/dbc_races:ro")),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn failed_run_removes_leftover_container() {
+        let (_d, root) = server("t1");
+        let mut sim = Sim::new();
+        sim.run_error = Some(("coa-t1-world".into(), "read-only file system".into()));
+        let o = start_all(&sim, &root);
+        assert!(!o.ok);
+        let rms: Vec<Vec<String>> = sim
+            .calls_of("rm")
+            .into_iter()
+            .map(|c| c.args)
+            .collect();
+        // Second rm for coa-t1-world must happen after the failed run.
+        let run_idx = sim
+            .calls
+            .borrow()
+            .iter()
+            .position(|c| c.args[0] == "run" && c.args.iter().any(|a| a == "coa-t1-world"))
+            .unwrap();
+        let rm_after_run = sim
+            .calls
+            .borrow()
+            .iter()
+            .skip(run_idx + 1)
+            .any(|c| c.args == ["rm", "-f", "coa-t1-world"]);
+        assert!(rm_after_run, "expected rm -f coa-t1-world after failed run, rms={rms:?}");
+    }
+
+    #[test]
+    fn stop_removes_created_container() {
+        let (_d, root) = server("t1");
+        let sim = Sim::new();
+        sim.created.borrow_mut().insert("coa-t1-world".into(), 128);
+        let o = run_with(&sim, &root, Verb::StopAll).unwrap();
+        assert!(o.ok, "{}", o.output);
+        assert!(sim.created.borrow().is_empty());
+        assert!(sim
+            .calls_of("rm")
+            .iter()
+            .any(|c| c.args == ["rm", "-f", "coa-t1-world"]));
+    }
+
+    #[test]
+    fn created_container_with_nonzero_exit_code_is_crashed() {
+        let ports = Ports::default();
+        let (_d, root) = server("t1");
+        let sim = Sim::new();
+        sim.created.borrow_mut().insert("coa-t1-world".into(), 128);
+        assert_eq!(observe_with(&sim, &root, &ports).world.state, ServiceState::Crashed);
+        sim.created.borrow_mut().insert("coa-t1-world".into(), 0);
+        assert_eq!(observe_with(&sim, &root, &ports).world.state, ServiceState::Starting);
+    }
+
+    #[test]
+    fn start_clears_invalid_realm_flag_before_starting_auth() {
+        let (_d, root) = server("t1");
+        let sim = Sim::new();
+        let o = start_all(&sim, &root);
+        assert!(o.ok, "{}", o.output);
+        let calls = sim.calls.borrow();
+        let auth_run = calls
+            .iter()
+            .position(|c| c.args[0] == "run" && c.args.iter().any(|a| a == "coa-t1-auth"))
+            .unwrap();
+        let exec_before_auth = calls.iter().take(auth_run).any(|c| c.args[0] == "exec");
+        assert!(exec_before_auth, "expected realm flag cleanup exec before auth run");
+        let sqls = sim.exec_stdin.borrow();
+        assert!(
+            sqls.iter().any(|s| s.contains("flag & ~1")),
+            "expected SQL clearing bit 1: {sqls:?}"
+        );
+        assert!(
+            sqls.iter().any(|s| s.contains("flag & ~3")),
+            "expected mark_realm_online clearing bits 1|2: {sqls:?}"
+        );
+    }
+
+    #[test]
+    fn lower_case_table_names_flag_appends_mysql_option() {
+        let (_d, root) = server("t1");
+        fs::write(
+            root.join("Settings/docker.json"),
+            r#"{"project":"t1","lowerCaseTableNames":true}"#,
+        )
+        .unwrap();
+        let sim = Sim::new();
+        assert!(run_with(&sim, &root, Verb::StartMysql).unwrap().ok);
+        let db = &sim.calls_of("run")[0].args;
+        assert_eq!(db.last().map(String::as_str), Some("--lower-case-table-names=1"));
     }
 }

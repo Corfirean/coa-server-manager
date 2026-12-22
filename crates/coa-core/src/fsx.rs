@@ -165,6 +165,14 @@ fn atomic_write_inner(path: &Path, bytes: &[u8], _private: bool) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| Error::PathRejected("no parent directory".into()))?;
+    // Skip creating temp files, fsyncing, and replacing when disk bytes are already identical (saves SSD wear).
+    if fs::metadata(path)
+        .ok()
+        .is_some_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+        && fs::read(path).ok().as_deref() == Some(bytes)
+    {
+        return Ok(());
+    }
     fs::create_dir_all(parent)?;
     let tmp = parent.join(format!(
         ".{}.{}.tmp",
@@ -447,6 +455,21 @@ mod tests {
         assert_eq!(fs::read(&p).unwrap(), b"two");
         let leftovers: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert_eq!(leftovers.len(), 1);
+    }
+
+    #[test]
+    fn atomic_write_skips_rewrite_when_bytes_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("same.json");
+        atomic_write(&p, b"{\"ok\":true}").unwrap();
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+        fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(past).unwrap();
+        let before = fs::metadata(&p).unwrap().modified().unwrap();
+        atomic_write(&p, b"{\"ok\":true}").unwrap();
+        let after = fs::metadata(&p).unwrap().modified().unwrap();
+        assert_eq!(before, after, "identical content must not rewrite the file");
+        atomic_write(&p, b"{\"ok\":false}").unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"{\"ok\":false}");
     }
 
     #[test]

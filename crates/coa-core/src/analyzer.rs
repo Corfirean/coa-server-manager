@@ -1122,52 +1122,24 @@ pub fn analyze_github_repository(url_str: &str, cache_base_dir: Option<&Path>) -
     Ok(report)
 }
 
-/// A plugin loads only on a host with the fingerprint it was built with. Compare the realm's host with the
-/// SDK this manager builds against (the one `build_engine::detect_toolchain` finds).
-fn push_realm_abi_finding(report: &mut CompatibilityReport, realm_root: &Path, host_recorded_abi: bool, realm_fp: &str, export_count: usize) {
-    let sdk_fp = crate::build_engine::detect_toolchain_for(Some(realm_root)).sdk_abi_fingerprint;
-    let explanation = match (&sdk_fp, host_recorded_abi) {
-        (_, false) => format!(
-            "The realm's worldserver.exe records no plugin ABI (no .coapl section): it predates plugin hosts or is not one. Export-list digest: {}.",
-            realm_fp
-        ),
-        (None, true) => format!("No CoA Plugin SDK is available to build for this realm's host ABI '{}'.", realm_fp),
-        (Some(sdk), true) if sdk != realm_fp => format!(
-            "The realm's host ABI '{}' differs from the available SDK '{}': a plugin built with this SDK would be rejected by this realm.",
-            realm_fp, sdk
-        ),
-        _ => return,
-    };
-    report.findings.push(CompatibilityFinding {
-        rule_id: "REALM_ABI_MISMATCH".into(),
-        severity: FindingSeverity::Warning,
-        confidence: FindingConfidence::High,
-        file: "worldserver.exe".into(),
-        line: 0,
-        explanation,
-        recommended_action: "Build with the SDK released with this realm's core.".into(),
-        evidence: format!("Realm worldserver exports: {}", export_count),
-        is_auto_fixable: false,
-    });
+struct RealmHostInfo {
+    file_name: String,
+    host_recorded_abi: bool,
+    fingerprint: String,
+    export_count: usize,
 }
 
-/// Analyzes a local repository bound to a specific realm installation.
-/// Validates the realm's worldserver host binary, extracts its embedded PE ABI identity,
-/// and audits the repository in the context of that realm's ABI contract.
-pub fn analyze_repository_for_realm(
-    repo_path: &Path,
-    realm_root: &Path,
-) -> Result<CompatibilityReport> {
-    let worldserver_path = if realm_root.join("Core/worldserver.exe").is_file() {
-        realm_root.join("Core/worldserver.exe")
-    } else if realm_root.join("worldserver.exe").is_file() {
-        realm_root.join("worldserver.exe")
-    } else {
-        return Err(Error::Invalid(format!(
-            "[REALM_INVALID] Realm at '{}' does not contain a valid worldserver.exe",
-            realm_root.display()
-        )));
-    };
+fn inspect_realm_host(realm_root: &Path) -> Result<RealmHostInfo> {
+    let worldserver_path = ["Core/worldserver.exe", "worldserver.exe", "Core/worldserver", "worldserver"]
+        .iter()
+        .map(|rel| realm_root.join(rel))
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "[REALM_INVALID] Realm at '{}' does not contain a valid worldserver binary (worldserver.exe or worldserver)",
+                realm_root.display()
+            ))
+        })?;
 
     let host_bytes = fs::read(&worldserver_path).map_err(|e| {
         Error::Invalid(format!(
@@ -1176,6 +1148,31 @@ pub fn analyze_repository_for_realm(
             e
         ))
     })?;
+
+    if crate::elf::is_elf(&host_bytes) {
+        let dyn_info = crate::elf::dynamic(&host_bytes).ok_or_else(|| {
+            Error::Invalid(format!(
+                "[REALM_ELF_PARSE_ERROR] Failed to parse ELF export contract from '{}'",
+                worldserver_path.display()
+            ))
+        })?;
+        let embedded_abi = crate::provenance::coapl_fingerprint(&host_bytes);
+        let host_recorded_abi = embedded_abi.is_some();
+        let fingerprint = embedded_abi.unwrap_or_else(|| {
+            let mut hasher = Sha256::new();
+            for sym in &dyn_info.defined {
+                hasher.update(sym.as_bytes());
+                hasher.update(b"\n");
+            }
+            format!("{:x}", hasher.finalize())
+        });
+        return Ok(RealmHostInfo {
+            file_name: "worldserver".into(),
+            host_recorded_abi,
+            fingerprint,
+            export_count: dyn_info.defined.len(),
+        });
+    }
 
     let (_, _, exports, embedded_abi) = match crate::provenance::parse_pe_exports(&host_bytes) {
         Ok(res) => res,
@@ -1189,7 +1186,7 @@ pub fn analyze_repository_for_realm(
     };
 
     let host_recorded_abi = embedded_abi.is_some();
-    let realm_sdk_fingerprint = embedded_abi.unwrap_or_else(|| {
+    let fingerprint = embedded_abi.unwrap_or_else(|| {
         let mut hasher = Sha256::new();
         for exp in &exports {
             hasher.update(exp.decorated_name.as_bytes());
@@ -1198,10 +1195,56 @@ pub fn analyze_repository_for_realm(
         format!("{:x}", hasher.finalize())
     });
 
-    let mut report = analyze_repository(repo_path)?;
-    report.sdk_fingerprint = Some(realm_sdk_fingerprint.clone());
+    Ok(RealmHostInfo {
+        file_name: "worldserver.exe".into(),
+        host_recorded_abi,
+        fingerprint,
+        export_count: exports.len(),
+    })
+}
 
-    push_realm_abi_finding(&mut report, realm_root, host_recorded_abi, &realm_sdk_fingerprint, exports.len());
+/// A plugin loads only on a host with the fingerprint it was built with. Compare the realm's host with the
+/// SDK this manager builds against (the one `build_engine::detect_toolchain` finds).
+fn push_realm_abi_finding(report: &mut CompatibilityReport, realm_root: &Path, host: &RealmHostInfo) {
+    let sdk_fp = crate::build_engine::detect_toolchain_for(Some(realm_root)).sdk_abi_fingerprint;
+    let explanation = match (&sdk_fp, host.host_recorded_abi) {
+        (_, false) => format!(
+            "The realm's {} records no plugin ABI (no .coapl section): it predates plugin hosts or is not one. Export-list digest: {}.",
+            host.file_name, host.fingerprint
+        ),
+        (None, true) => format!("No CoA Plugin SDK is available to build for this realm's host ABI '{}'.", host.fingerprint),
+        (Some(sdk), true) if sdk != &host.fingerprint => format!(
+            "The realm's host ABI '{}' differs from the available SDK '{}': a plugin built with this SDK would be rejected by this realm.",
+            host.fingerprint, sdk
+        ),
+        _ => return,
+    };
+    report.findings.push(CompatibilityFinding {
+        rule_id: "REALM_ABI_MISMATCH".into(),
+        severity: FindingSeverity::Warning,
+        confidence: FindingConfidence::High,
+        file: host.file_name.clone(),
+        line: 0,
+        explanation,
+        recommended_action: "Build with the SDK released with this realm's core.".into(),
+        evidence: format!("Realm {} exports: {}", host.file_name, host.export_count),
+        is_auto_fixable: false,
+    });
+}
+
+/// Analyzes a local repository bound to a specific realm installation.
+/// Validates the realm's worldserver host binary (PE or ELF), extracts its embedded ABI identity,
+/// and audits the repository in the context of that realm's ABI contract.
+pub fn analyze_repository_for_realm(
+    repo_path: &Path,
+    realm_root: &Path,
+) -> Result<CompatibilityReport> {
+    let host = inspect_realm_host(realm_root)?;
+
+    let mut report = analyze_repository(repo_path)?;
+    report.sdk_fingerprint = Some(host.fingerprint.clone());
+
+    push_realm_abi_finding(&mut report, realm_root, &host);
 
     Ok(report)
 }
@@ -1213,48 +1256,10 @@ pub fn analyze_github_module_for_realm(
     realm_root: &Path,
     cache_base_dir: Option<&Path>,
 ) -> Result<CompatibilityReport> {
-    let worldserver_path = if realm_root.join("Core/worldserver.exe").is_file() {
-        realm_root.join("Core/worldserver.exe")
-    } else if realm_root.join("worldserver.exe").is_file() {
-        realm_root.join("worldserver.exe")
-    } else {
-        return Err(Error::Invalid(format!(
-            "[REALM_INVALID] Realm at '{}' does not contain a valid worldserver.exe",
-            realm_root.display()
-        )));
-    };
-
-    let host_bytes = fs::read(&worldserver_path).map_err(|e| {
-        Error::Invalid(format!(
-            "[REALM_IO_ERROR] Failed to read realm worldserver executable at '{}': {}",
-            worldserver_path.display(),
-            e
-        ))
-    })?;
-
-    let (_, _, exports, embedded_abi) = match crate::provenance::parse_pe_exports(&host_bytes) {
-        Ok(res) => res,
-        Err(e) => {
-            return Err(Error::Invalid(format!(
-                "[REALM_PE_PARSE_ERROR] Failed to parse PE export contract from '{}': {}",
-                worldserver_path.display(),
-                e
-            )));
-        }
-    };
-
-    let host_recorded_abi = embedded_abi.is_some();
-    let realm_sdk_fingerprint = embedded_abi.unwrap_or_else(|| {
-        let mut hasher = Sha256::new();
-        for exp in &exports {
-            hasher.update(exp.decorated_name.as_bytes());
-            hasher.update(b"\n");
-        }
-        format!("{:x}", hasher.finalize())
-    });
+    let host = inspect_realm_host(realm_root)?;
 
     let mut report = analyze_github_repository(url_str, cache_base_dir)?;
-    report.sdk_fingerprint = Some(realm_sdk_fingerprint.clone());
+    report.sdk_fingerprint = Some(host.fingerprint.clone());
 
     if let Some(reason) = crate::catalogue::is_blocked_repo(url_str) {
         report.findings.push(CompatibilityFinding {
@@ -1272,7 +1277,7 @@ pub fn analyze_github_module_for_realm(
         report.reasons.push(format!("Blocked by CoA policy: {}", reason));
     }
 
-    push_realm_abi_finding(&mut report, realm_root, host_recorded_abi, &realm_sdk_fingerprint, exports.len());
+    push_realm_abi_finding(&mut report, realm_root, &host);
 
     Ok(report)
 }
@@ -1993,16 +1998,15 @@ fn audit_sql_file(
     sql_files: &mut Vec<SqlFileAudit>,
     findings: &mut Vec<CompatibilityFinding>,
 ) {
-    let lower = rel_path.to_lowercase();
-    let target = if lower.contains("world") || lower.contains("db-world") || lower.contains("world/") {
-        "world"
-    } else if lower.contains("character") || lower.contains("db-characters") || lower.contains("characters/") {
-        "characters"
-    } else if lower.contains("auth") || lower.contains("db-auth") || lower.contains("auth/") {
-        "auth"
-    } else {
-        "unspecified"
-    };
+    if !crate::plugin_sql::is_installable_sql_path(rel_path) {
+        return;
+    }
+
+    let raw_bytes = fs::read(abs_path).ok();
+    let content = raw_bytes
+        .as_deref()
+        .map(|b| String::from_utf8_lossy(crate::plugin_sql::strip_utf8_bom(b)).into_owned());
+    let target = crate::plugin_sql::infer_target_schema(rel_path, content.as_deref().unwrap_or(""));
 
     if target == "unspecified" {
         findings.push(CompatibilityFinding {
@@ -2024,7 +2028,7 @@ fn audit_sql_file(
     let mut has_delete = false;
     let mut line_count = 0;
 
-    if let Ok(content) = fs::read_to_string(abs_path) {
+    if let Some(content) = content {
         line_count = content.lines().count();
         for line in content.lines() {
             let upper = line.trim().to_uppercase();
@@ -2434,10 +2438,57 @@ mod tests {
     }
 
     #[test]
+    fn test_realm_analysis_linux_elf_with_coapl_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let realm = dir.path().join("realm");
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(realm.join("Core")).unwrap();
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/mod.cpp"), "void Addmod_testScripts() {}").unwrap();
+
+        let fp = "a".repeat(64);
+        let elf = crate::elf::tests::tiny_so(&format!("COAPLUGIN1|worldserver|{fp}"), &[], false);
+        fs::write(realm.join("Core/worldserver"), elf).unwrap();
+
+        let report = analyze_repository_for_realm(&repo, &realm).expect("ELF realm analysis failed");
+        assert_eq!(report.sdk_fingerprint.as_deref(), Some(fp.as_str()));
+    }
+
+    #[test]
+    fn test_realm_analysis_linux_elf_without_coapl_reports_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let realm = dir.path().join("realm");
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(realm.join("Core")).unwrap();
+        fs::create_dir_all(repo.join("src")).unwrap();
+        fs::write(repo.join("src/mod.cpp"), "void Addmod_testScripts() {}").unwrap();
+
+        let elf = crate::elf::tests::tiny_so("NO_MARKER", &[], false);
+        fs::write(realm.join("Core/worldserver"), elf).unwrap();
+
+        let report = analyze_repository_for_realm(&repo, &realm).expect("ELF realm analysis without .coapl failed");
+        let mismatch = report
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "REALM_ABI_MISMATCH")
+            .expect("expected REALM_ABI_MISMATCH finding");
+        assert_eq!(mismatch.file, "worldserver");
+        assert!(mismatch.explanation.contains("worldserver records no plugin ABI"));
+        assert!(!mismatch.explanation.contains("worldserver.exe"));
+    }
+
+    #[test]
     fn test_realm_analysis_abi_binding() {
-        let server_v03 = Path::new("C:/games/coa-work/plugin-spike/server-v03");
-        let server_legacy = Path::new("C:/games/coa-work/plugin-spike/server");
-        let test_module = Path::new("C:/games/coa-work/external-modules/mod-congrats-on-level");
+        let (Ok(v03_env), Ok(legacy_env), Ok(mod_env)) = (
+            std::env::var("COA_TEST_SPIKE_REALM"),
+            std::env::var("COA_TEST_LEGACY_REALM"),
+            std::env::var("COA_TEST_CONGRATS_MODULE"),
+        ) else {
+            return;
+        };
+        let server_v03 = Path::new(&v03_env);
+        let server_legacy = Path::new(&legacy_env);
+        let test_module = Path::new(&mod_env);
 
         if server_v03.join("worldserver.exe").is_file() && test_module.exists() {
             let res_v03 = analyze_repository_for_realm(test_module, server_v03).expect("v03 realm analysis failed");
@@ -2485,13 +2536,15 @@ mod tests {
         let local_appdata = std::env::var("LOCALAPPDATA").unwrap_or_default();
         let cached_gh = PathBuf::from(local_appdata)
             .join("CSMModulesPreview/github_cache/github/azerothcore/mod-guildhouse/0b3cc14e947a859f8a7751a10676107d6316275b");
-        let server_v03 = Path::new("C:/games/coa-work/plugin-spike/server-v03");
-        if cached_gh.exists() && server_v03.join("worldserver.exe").is_file() {
-            let report = analyze_repository_for_realm(&cached_gh, server_v03).expect("guildhouse analysis failed");
-            assert_eq!(report.classification, CompatibilityClassification::CorePatchRequired);
-            assert!(report.findings.iter().any(|f| f.rule_id == "RULE_OBJECT_LIFECYCLE_CORE_DEPENDENCY"));
-            assert_eq!(report.verification_status.l1_compile, "FAIL");
-            assert_eq!(report.verification_status.l2_link, "FAIL");
+        if let Ok(v03_env) = std::env::var("COA_TEST_SPIKE_REALM") {
+            let server_v03 = Path::new(&v03_env);
+            if cached_gh.exists() && server_v03.join("worldserver.exe").is_file() {
+                let report = analyze_repository_for_realm(&cached_gh, server_v03).expect("guildhouse analysis failed");
+                assert_eq!(report.classification, CompatibilityClassification::CorePatchRequired);
+                assert!(report.findings.iter().any(|f| f.rule_id == "RULE_OBJECT_LIFECYCLE_CORE_DEPENDENCY"));
+                assert_eq!(report.verification_status.l1_compile, "FAIL");
+                assert_eq!(report.verification_status.l2_link, "FAIL");
+            }
         }
     }
 

@@ -26,6 +26,10 @@ pub struct Item {
 }
 
 /// Settings the Manager (or the launcher) owns.
+pub fn is_hidden(key: &str) -> bool {
+    hidden(key)
+}
+
 fn hidden(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
     k.contains("password")

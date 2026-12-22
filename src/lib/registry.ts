@@ -46,8 +46,21 @@ export function useRegistryStatus(everyMs = 2000): { status: RegistryStatus | nu
   }, []);
   useEffect(() => {
     void refresh();
-    const timer = setInterval(() => void refresh(), everyMs);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) void refresh();
+    }, everyMs);
+    const onVis = () => {
+      if (typeof document !== "undefined" && !document.hidden) void refresh();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVis);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVis);
+      }
+    };
   }, [refresh, everyMs]);
   return { status, refresh };
 }

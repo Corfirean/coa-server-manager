@@ -2923,6 +2923,9 @@ mod tests {
             deps: vec![],
             required: false,
             disabled_reason: None,
+            sql_only: false,
+            source_repo: None,
+            risk_acknowledged_commit: None,
         });
         crate::plugins::save_registry(&w.root, &reg).unwrap();
 

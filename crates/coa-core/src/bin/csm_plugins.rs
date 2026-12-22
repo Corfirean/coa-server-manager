@@ -113,6 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 enable_key: None,
                 status: Some("release".into()),
                 icon: None,
+                sql_only: false,
             };
 
             plugins::install(server, meta, &dll_bytes, pdb_bytes.as_deref(), &dist_refs, enable)?;
@@ -175,6 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 enable_key: None,
                 status: Some("release".into()),
                 icon: None,
+                sql_only: false,
             };
 
             plugins::update(server, meta, &dll_bytes, pdb_bytes.as_deref(), &dist_refs)?;

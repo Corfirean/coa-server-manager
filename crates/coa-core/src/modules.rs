@@ -177,9 +177,16 @@ pub struct ModuleView {
     /// Switched on in its settings, but its plugin was never installed, so it does nothing.
     #[serde(default)]
     pub missing: bool,
+    #[serde(default)]
+    pub disabled_reason: Option<String>,
+    #[serde(default)]
+    pub boot_status: Option<String>,
+    #[serde(default)]
+    pub risk_acknowledged: bool,
 }
 
 pub fn list(root: &Path) -> Vec<ModuleView> {
+    let _ = crate::plugins::reconcile_boot_report(root);
     list_in(&catalog(), root)
 }
 
@@ -274,9 +281,24 @@ pub fn companions_on_other_realms(root: &Path) -> bool {
     })
 }
 
+fn boot_status_of(report: &Option<crate::plugins::PluginBootReport>, id: &str) -> Option<String> {
+    let rep = report.as_ref()?;
+    rep.plugins
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| {
+            if p.reason.trim().is_empty() {
+                p.state.clone()
+            } else {
+                format!("{}: {}", p.state, p.reason.trim())
+            }
+        })
+}
+
 fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
     let installed_commits = installed_module_commits(root);
     let plugin_reg = crate::plugins::load_registry(root).ok();
+    let boot_report = crate::plugins::read_plugin_boot_report(root);
     let wildcard = crate::realms::state(root)
         .map(|s| s.active != crate::realms::Mode::Coa)
         .unwrap_or(true);
@@ -360,6 +382,7 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                 // so the card must be listed before the patch exists.
                 let has_patch = conf.is_file()
                     || dist.is_file()
+                    || installed_commits.contains_key("races")
                     || root.join("Data/patch-Z.mpq").is_file()
                     || root.join("Data/patch-4.mpq").is_file()
                     || root.join("Data/ruRU/patch-ruRU-4.mpq").is_file()
@@ -497,6 +520,9 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                 && plugin_modules.as_ref().is_some_and(|ids| ids.contains(&e.id))
                 && crate::rebuild::config_switch(root, &e.id, false) == Some(true)
                 && crate::rebuild::never_installed(root, &e.id);
+            let boot_status = boot_status_of(&boot_report, &e.id);
+            let disabled_reason = plugin_entry.and_then(|p| p.disabled_reason.clone());
+            let risk_acknowledged = plugin_entry.is_some_and(|p| p.risk_acknowledged_commit.is_some());
 
             ModuleView {
                 missing,
@@ -528,6 +554,9 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                 source_commit,
                 available_commit: None,
                 part_of: e.part_of,
+                disabled_reason,
+                boot_status,
+                risk_acknowledged,
             }
         })
         .collect();
@@ -556,61 +585,51 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                     continue;
                 }
                 // Update existing canonical module entry instead of duplicating
+                let plugin_store_dir = crate::plugins::store_dir(root).join(plugin_id).join(&plugin_entry.sha256);
+                let (_, store_commit) = crate::plugins::resolve_store_display_name(
+                    &plugin_store_dir,
+                    plugin_id,
+                    &plugin_entry.conf_files,
+                );
                 views[idx].installed = true;
                 views[idx].enabled = plugin_entry.enabled;
                 views[idx].version = Some(plugin_entry.version.clone());
                 views[idx].component_type = ComponentType::DynamicDll;
                 views[idx].can_remove = true;
-                if views[idx].source_commit.is_none() {
-                    views[idx].source_commit = crate::build_engine::read_build_recipe(root, plugin_id).and_then(|r| r.source_commit);
+                views[idx].disabled_reason = plugin_entry.disabled_reason.clone();
+                views[idx].boot_status = boot_status_of(&boot_report, plugin_id);
+                views[idx].risk_acknowledged = plugin_entry.risk_acknowledged_commit.is_some();
+                let actual_commit = crate::build_engine::read_build_recipe(root, plugin_id)
+                    .and_then(|r| r.source_commit)
+                    .or_else(|| {
+                        if plugin_id != &views[idx].id {
+                            crate::build_engine::read_build_recipe(root, &views[idx].id).and_then(|r| r.source_commit)
+                        } else {
+                            None
+                        }
+                    })
+                    .or(store_commit);
+                if let Some(c) = actual_commit {
+                    views[idx].source_commit = Some(c);
                 }
-                views[idx].available_commit = crate::rebuild::available_update(root, plugin_id);
+                let avail = crate::rebuild::available_update(root, plugin_id)
+                    .or_else(|| (plugin_id != &views[idx].id).then(|| crate::rebuild::available_update(root, &views[idx].id)).flatten());
+                views[idx].available_commit = avail.filter(|want| {
+                    !views[idx]
+                        .source_commit
+                        .as_deref()
+                        .is_some_and(|have| have.starts_with(want.as_str()) || want.starts_with(have))
+                });
                 continue;
             }
 
-            if true {
-                let mut display_name = if let Ok(meta) = crate::plugins::load_store_metadata(root, plugin_id, &plugin_entry.sha256) {
-                    meta.name
-                } else {
-                    String::new()
-                };
-                let mut source_commit = None;
-                if display_name.is_empty() || (display_name.len() == 40 && display_name.chars().all(|c| c.is_ascii_hexdigit())) {
-                    source_commit = Some(plugin_id.clone());
-                    display_name = if plugin_id.len() == 40 && plugin_id.chars().all(|c| c.is_ascii_hexdigit()) {
-                        if plugin_entry.conf_files.iter().any(|c| c.contains("npc_buffer")) {
-                            "NPC Buffer".to_string()
-                        } else if plugin_entry.conf_files.iter().any(|c| c.contains("ah_bot") || c.contains("ahbot")) {
-                            "Auction House Bot".to_string()
-                        } else if plugin_entry.conf_files.iter().any(|c| c.contains("enchanter")) {
-                            "NPC Enchanter".to_string()
-                        } else if plugin_entry.conf_files.iter().any(|c| c.contains("congrats")) {
-                            "Congrats On Level".to_string()
-                        } else if plugin_entry.conf_files.iter().any(|c| c.contains("reward_played_time")) {
-                            "Reward Played Time".to_string()
-                        } else {
-                            format!("Module ({})", &plugin_id[..8])
-                        }
-                    } else if plugin_id == "npc-buffer" {
-                        "NPC Buffer".to_string()
-                    } else if plugin_id == "ah-bot" {
-                        "Auction House Bot".to_string()
-                    } else if plugin_id == "congrats-on-level" {
-                        "Congrats On Level".to_string()
-                    } else if plugin_id == "npc-enchanter" {
-                        "NPC Enchanter".to_string()
-                    } else if plugin_id == "reward-played-time" {
-                        "Reward Played Time".to_string()
-                    } else {
-                        plugin_id.split('-').map(|s| {
-                            let mut c = s.chars();
-                            match c.next() {
-                                None => String::new(),
-                                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                            }
-                        }).collect::<Vec<_>>().join(" ")
-                    };
-                }
+            {
+                let plugin_store_dir = crate::plugins::store_dir(root).join(plugin_id).join(&plugin_entry.sha256);
+                let (display_name, source_commit) = crate::plugins::resolve_store_display_name(
+                    &plugin_store_dir,
+                    plugin_id,
+                    &plugin_entry.conf_files,
+                );
                 let mut desc_map = BTreeMap::new();
                 desc_map.insert("ru".to_string(), format!("Динамический модуль {}", display_name));
                 desc_map.insert("en".to_string(), format!("Dynamic module {}", display_name));
@@ -622,7 +641,10 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                     id: plugin_id.clone(),
                     name: display_name,
                     description: desc_map,
-                    repo: format!("https://github.com/azerothcore/{}", plugin_id),
+                    repo: plugin_entry
+                        .source_repo
+                        .clone()
+                        .unwrap_or_else(|| format!("https://github.com/azerothcore/{}", plugin_id)),
                     installed: true,
                     has_settings,
                     enabled: plugin_entry.enabled,
@@ -637,6 +659,9 @@ fn list_in(cat: &[Entry], root: &Path) -> Vec<ModuleView> {
                     available_commit: None,
                     part_of: None,
                     missing: false,
+                    disabled_reason: plugin_entry.disabled_reason.clone(),
+                    boot_status: boot_status_of(&boot_report, plugin_id),
+                    risk_acknowledged: plugin_entry.risk_acknowledged_commit.is_some(),
                 });
             }
         }
@@ -1016,10 +1041,12 @@ fn settings_in(cat: &[Entry], root: &Path, id: &str) -> Result<Vec<Setting>> {
     Ok(effective
         .entries()
         .filter(|(key, _)| {
-            id != "mod-pbc"
-                || !["PBC.ApiKey", "PBC.AltModelApiKey"]
-                    .iter()
-                    .any(|secret| key.eq_ignore_ascii_case(secret))
+            !crate::allsettings::is_hidden(key)
+                && !key.to_ascii_lowercase().contains("apikey")
+                && (id != "mod-pbc"
+                    || !["PBC.ApiKey", "PBC.AltModelApiKey"]
+                        .iter()
+                        .any(|secret| key.eq_ignore_ascii_case(secret)))
         })
         .map(|(k, v)| {
             let mut val = fields
@@ -2200,5 +2227,74 @@ mod tests {
         set_enabled_in(&cat, &root, &meta, "npc-buffer", false).unwrap();
         let conf_content = fs::read_to_string(dir(&root).join("npc_buffer.conf")).unwrap();
         assert!(conf_content.contains("NpcBuffer.Enable = 0"));
+    }
+
+    #[test]
+    fn dynamic_plugin_source_commit_overrides_core_manifest_commit() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("server");
+        fs::create_dir_all(root.join("Core/plugins")).unwrap();
+        fs::create_dir_all(root.join("plugins")).unwrap();
+
+        let old_commit = "aaaa111122223333444455556666777788889999";
+        let new_commit = "bbbb222233334444555566667777888899990000";
+
+        let mut meta = crate::registry::InstallMeta::new(crate::registry::InstallKind::Imported, &root);
+        meta.core.version = Some("2.0.0".into());
+        let directory = crate::registry::MetaDir::create(&root, &meta).unwrap();
+        let manifest = serde_json::json!({
+            "version": "2.0.0",
+            "compatibility": { "moduleCommits": { "bots": new_commit } }
+        });
+        fsx::atomic_write_json(&directory.root.join("manifests/base.json"), &manifest).unwrap();
+
+        fs::write(
+            root.join("Core/plugins/recommended.json"),
+            format!(r#"{{"schema":1,"modules":[{{"id":"companions","repo":"Corfirean/mod-coa-playerbots","commit":"{new_commit}"}}]}}"#),
+        )
+        .unwrap();
+
+        let plugin_meta = crate::plugins::PluginMetadata {
+            id: "companions".into(),
+            name: "CoA Companions".into(),
+            version: "1.0.0".into(),
+            description: BTreeMap::new(),
+            sha256: crate::plugins::sha256_digest(b"MZ"),
+            required: false,
+            deps: vec![],
+            conf_files: vec![],
+            enable_key: None,
+            status: None,
+            icon: None,
+            sql_only: false,
+        };
+        crate::plugins::install(&root, plugin_meta, b"MZ", None, &[], true).unwrap();
+
+        let recipes = crate::plugins::meta_dir(&root).join("build-recipes");
+        fs::create_dir_all(&recipes).unwrap();
+        fs::write(
+            recipes.join("companions.json"),
+            format!(r#"{{"schema":1,"source_dir":"x","bundled":[],"source_commit":"{old_commit}"}}"#),
+        )
+        .unwrap();
+
+        let view = list(&root).into_iter().find(|m| m.id == "companions").unwrap();
+        assert_eq!(view.source_commit.as_deref(), Some(old_commit));
+        assert_eq!(view.available_commit.as_deref(), Some(new_commit));
+    }
+
+    #[test]
+    fn custom_races_counts_as_installed_on_server_without_client_mpqs() {
+        let d = tempfile::tempdir().unwrap();
+        let (root, _) = server(d.path());
+        fs::write(
+            dir(&root).join("coa_custom_races.conf.dist"),
+            "CoACustomRaces.Enable = 0\n",
+        )
+        .unwrap();
+        let view = list(&root).into_iter().find(|m| m.id == "custom-races").unwrap();
+        assert!(view.installed);
+        assert_eq!(view.component_type, ComponentType::ClientPatch);
+        assert!(!view.enabled);
     }
 }

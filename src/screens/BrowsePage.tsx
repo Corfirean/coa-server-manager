@@ -224,7 +224,7 @@ function EnabledBrowsePage() {
   const [preferredSaved, setPreferredSaved] = useState("");
   const [preferredNote, setPreferredNote] = useState<string | null>(null);
   const ticket = useRef(0);
-  const [requested, setRequested] = useState(false);
+  const [requested, setRequested] = useState(true);
 
   useEffect(() => { void control.status().then((c) => { setPreferred(c.preferred_username); setPreferredSaved(c.preferred_username); }).catch(() => {}); }, []);
   useEffect(() => { void browse.modules().then((m) => setCatalog(Object.fromEntries(m.map((x) => [x.id, x])))).catch(() => {}); }, []);
@@ -325,6 +325,7 @@ function EnabledBrowsePage() {
             <td className="px-3 py-2 text-muted" title={t("browse.pingHint")}>—</td>
             <td className="px-3 py-2"><Online p={r.population} /></td>
           </tr>)}
+          {rows.length === 0 && loading && <tr><td colSpan={7} className="px-3 py-8 text-center text-muted"><span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />{t("portable.make.loading")}</span></td></tr>}
           {rows.length === 0 && !loading && <tr><td colSpan={7} className="px-3 py-8 text-center text-muted">{noUrl ? t("browse.noUrl") : t("browse.empty")}</td></tr>}
         </tbody>
       </table>
