@@ -24,6 +24,14 @@ pub struct Ra {
     stream: TcpStream,
 }
 
+/// The ids of `event activelist`: one `<id> - <description> <state>` line per event, in the server's language.
+pub(crate) fn parse_active_events(output: &str) -> Vec<u16> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().split_once(" - ")?.0.parse().ok())
+        .collect()
+}
+
 fn read_until(stream: &mut TcpStream, marker: &[u8]) -> Result<String> {
     let mut data = Vec::new();
     let mut byte = [0u8; 1];
@@ -233,6 +241,23 @@ impl Ra {
                 out.lines().last().unwrap_or("")
             )))
         }
+    }
+
+    /// Reads the `disables` table again: a disabled event stops in the running world.
+    pub fn reload_disables(&mut self) -> Result<()> {
+        self.command("reload disables").map(|_| ())
+    }
+
+    pub fn active_events(&mut self) -> Result<Vec<u16>> {
+        Ok(parse_active_events(&self.command("event activelist")?))
+    }
+
+    pub fn start_event(&mut self, id: u16) -> Result<()> {
+        self.command(&format!("event start {id}")).map(|_| ())
+    }
+
+    pub fn stop_event(&mut self, id: u16) -> Result<()> {
+        self.command(&format!("event stop {id}")).map(|_| ())
     }
 
     /// World update timing from the server's own `server info` report (mean/median/percentiles of the last 500 updates).

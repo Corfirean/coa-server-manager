@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, BarChart3, Bot, Bug, Gauge, Globe, Loader2, Puzzle, Server, Settings, Swords, Terminal, Users, RotateCcw, type LucideIcon } from "lucide-react";
+import { Archive, BarChart3, Bot, Bug, CalendarDays, Gauge, Globe, Loader2, Puzzle, Server, Settings, Swords, Terminal, Users, RotateCcw, type LucideIcon } from "lucide-react";
 import { api, type ServerSummary } from "@/lib/api";
 import { useT, type Key } from "@/i18n";
 import logo from "@/assets/logo.png";
@@ -17,13 +17,14 @@ import { ConsolePage } from "@/screens/ConsolePage";
 import { ServerMigrationWizard } from "@/screens/ServerMigrationWizard";
 import { PortablePage } from "@/screens/PortablePage";
 import { DashboardPage } from "@/screens/DashboardPage";
+import { EventsPage } from "@/screens/EventsPage";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { startServerUpdatePolling, useServerUpdate } from "@/lib/serverUpdate";
 import { checkClient } from "@/lib/clientUpdate";
 import type { UnsavedChangesGuard } from "@/lib/unsavedGuard";
 
-type Page = "overview" | "bots" | "dashboard" | "server" | "modules" | "players" | "characters" | "friends" | "backups" | "console" | "report" | "settings" | "migration";
+type Page = "overview" | "bots" | "dashboard" | "server" | "modules" | "events" | "players" | "characters" | "friends" | "backups" | "console" | "report" | "settings" | "migration";
 
 const NAV: { id: Page; label: Key; icon: LucideIcon; question: Key }[] = [
   { id: "overview", label: "nav.overview", icon: Gauge, question: "q.overview" },
@@ -31,6 +32,7 @@ const NAV: { id: Page; label: Key; icon: LucideIcon; question: Key }[] = [
   { id: "dashboard", label: "nav.dashboard", icon: BarChart3, question: "q.dashboard" },
   { id: "server", label: "nav.server", icon: Server, question: "q.server" },
   { id: "modules", label: "nav.modules", icon: Puzzle, question: "q.modules" },
+  { id: "events", label: "nav.events", icon: CalendarDays, question: "q.events" },
   { id: "players", label: "nav.players", icon: Users, question: "q.players" },
   { id: "characters", label: "nav.characters", icon: Swords, question: "q.characters" },
   { id: "friends", label: "nav.friends", icon: Globe, question: "q.friends" },
@@ -163,6 +165,8 @@ export function Shell(props: {
           <SettingsPage key={`${server.id}-${page}-${botModule}`} serverId={server.id} scope={page} botModule={botModule} title={t(current.label)} question={t(current.question)} onRegisterGuard={registerGuard} />
         ) : page === "dashboard" ? (
           <DashboardPage key={server.id} serverId={server.id} />
+        ) : page === "events" ? (
+          <EventsPage key={server.id} serverId={server.id} />
         ) : page === "console" ? (
           <ConsolePage key={server.id} serverId={server.id} />
         ) : page === "modules" ? (
