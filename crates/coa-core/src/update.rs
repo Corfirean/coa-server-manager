@@ -264,6 +264,35 @@ fn cleanup_marker(meta: &Path, id: &str) -> Result<PathBuf> {
     Ok(meta.join("update-cleanup").join(format!("{id}.json")))
 }
 
+/// An update folder without a journal that holds no recovery copy of a server file. The journal is saved before the
+/// installation is touched, so such a folder is what is left of an update that stopped while it was being prepared.
+fn stopped_before_journal(dir: &Path) -> Result<bool> {
+    fn harmless(dir: &Path, prefix: &str) -> Result<bool> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let ok = if kind.is_dir() {
+                prefix.is_empty() && name == "before" && harmless(&entry.path(), "before/")?
+            } else if !kind.is_file() {
+                false
+            } else if name.starts_with('.') && name.ends_with(".tmp") {
+                true
+            } else {
+                matches!(
+                    format!("{prefix}{name}").as_str(),
+                    "manifest.json" | "manifest.json.sig" | "before/manager-install.json"
+                )
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    harmless(dir, "")
+}
+
 fn journals(meta: &Path) -> Result<Vec<Txn>> {
     let entries = match fs::read_dir(updates_dir(meta)) {
         Ok(entries) => entries,
@@ -289,6 +318,9 @@ fn journals(meta: &Path) -> Result<Vec<Txn>> {
             if fsx::read_json::<CleanupMarker>(&marker).is_ok_and(|m| {
                 m.id == id && matches!(m.state, State::Committed | State::RolledBack)
             }) {
+                continue;
+            }
+            if stopped_before_journal(&dir)? {
                 continue;
             }
             return Err(Error::Invalid(format!("Update {id} has no journal. Preserve its recovery copies and inspect it before starting or changing the server.")));
@@ -795,13 +827,13 @@ pub fn apply(p: &Params, report: &dyn Fn(&str, u8)) -> Result<Outcome> {
     );
     let tdir = txn_dir(meta_dir, &id)?;
     let (tree, before) = (tdir.join("tree"), tdir.join("before"));
-    fs::create_dir_all(&before)?;
     let signature = crate::pkgsource::fetch_small(&p.source, "manifest.json.sig")?;
     crate::signing::verify(
         &manifest_bytes,
         &String::from_utf8_lossy(&signature),
         p.trusted_key,
     )?;
+    fs::create_dir_all(&before)?;
     fsx::atomic_write(&tdir.join("manifest.json"), &manifest_bytes)?;
     fsx::atomic_write(&tdir.join("manifest.json.sig"), &signature)?;
     fsx::atomic_write(
@@ -2405,6 +2437,31 @@ mod tests {
         let p = root.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, content).unwrap();
+    }
+
+    #[test]
+    fn an_update_folder_left_before_its_journal_does_not_block_the_server() {
+        let w = world(&[], false);
+        let dir = w.meta.join("updates").join("20261219-000000-2_0_0-abc");
+        fs::create_dir_all(dir.join("before")).unwrap();
+        ensure_recovered(&w.meta).unwrap();
+
+        write(&dir, "manifest.json", b"{}");
+        write(&dir, "manifest.json.sig", b"sig");
+        write(&dir, "before/manager-install.json", b"{}");
+        write(&dir, ".txn.json.0123.tmp", b"{");
+        ensure_recovered(&w.meta).unwrap();
+    }
+
+    #[test]
+    fn an_update_folder_that_holds_recovery_copies_without_a_journal_still_blocks() {
+        for kept in ["before/Core/worldserver.exe", "tree/Core/worldserver.exe"] {
+            let w = world(&[], false);
+            let dir = w.meta.join("updates").join("20261219-000000-2_0_0-abc");
+            write(&dir, kept, b"x");
+            let error = ensure_recovered(&w.meta).unwrap_err().to_string();
+            assert!(error.contains("has no journal"), "{kept}: {error}");
+        }
     }
 
     /// An installation at version 1 (files recorded as pristine) and a signed update package.

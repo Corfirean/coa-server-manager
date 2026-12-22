@@ -71,6 +71,21 @@ pub fn is_new_issue_url(url: &str) -> bool {
     })
 }
 
+/// True for the front page of a repository on GitHub, `https://github.com/{owner}/{name}`. Modules, addons and the
+/// results of the public module search link to repositories of many owners.
+pub fn is_github_repo_url(url: &str) -> bool {
+    let Some(path) = url.strip_prefix("https://github.com/") else {
+        return false;
+    };
+    let part = |s: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    path.split_once('/').is_some_and(|(owner, name)| part(owner) && part(name))
+}
+
 /// What the report form fills in about the bot systems of this server.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Bots {
@@ -105,6 +120,51 @@ pub fn bots(root: &Path) -> Bots {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_catalogued_repository_page_can_be_opened() {
+        for url in crate::modules::catalog()
+            .iter()
+            .map(|e| e.repo.clone())
+            .chain(
+                serde_json::from_str::<serde_json::Value>(include_str!("../../../addons/catalog.json")).unwrap()
+                    ["addons"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|addon| addon["repo"].as_str().unwrap().to_string()),
+            )
+            .filter(|url| !url.contains("/tree/") && !url.contains('#'))
+            .chain(
+                [
+                    "https://github.com/deseven/mod-pbc",
+                    "https://github.com/azerothcore/mod-npc-buffer",
+                    "https://github.com/azerothcore/mod-congrats-on-level",
+                    "https://github.com/azerothcore/mod-reward-played-time",
+                ]
+                .map(String::from),
+            )
+        {
+            assert!(is_github_repo_url(&url), "{url}");
+        }
+    }
+
+    #[test]
+    fn only_a_repository_front_page_counts() {
+        for url in [
+            "http://github.com/a/b",
+            "https://github.com.evil.example/a/b",
+            "https://github.com/a",
+            "https://github.com/a/",
+            "https://github.com//b",
+            "https://github.com/a/..",
+            "https://github.com/a/b/releases/download/v1/x.exe",
+            "https://github.com/a/b?x=1",
+            "https://github.com/a/%2e%2e",
+        ] {
+            assert!(!is_github_repo_url(url), "{url}");
+        }
+    }
 
     #[test]
     fn report_targets_route_to_their_maintainers() {
