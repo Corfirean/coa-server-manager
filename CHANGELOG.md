@@ -8,6 +8,15 @@ Published releases and previews. Pre-release entries do not change the stable up
 
 Dates follow GitHub publication (UTC); legacy records retain their archived dates. Newest releases first.
 
+## 1.0.6 — 2026-12-31
+
+- Updated Custom Races client patches to 2.0.8.
+- Background update checks no longer block module management.
+- Winter snowfall effect and New Year 2027 greeting.
+- Warcraft Reborn keeps the active database port for bot plugins.
+
+[Release](https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.6) · [Source changes](https://github.com/Corfirean/coa-server-manager/compare/v1.0.5...v1.0.6)
+
 ## 1.0.5 — 2026-12-22
 
 - Stop or restart the world without stopping the database.

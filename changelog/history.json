@@ -245,7 +245,11 @@
     "Corfirean/coa-server-manager:20261219-modules-can-be-removed.md",
     "Corfirean/coa-server-manager:20261219-modules-install-when-switched-on.md",
     "Corfirean/coa-server-manager:20261219-port-hardening-sql-ui-and-addons.md",
-    "Corfirean/coa-server-manager:20261222-update-journal-and-links.md"
+    "Corfirean/coa-server-manager:20261222-update-journal-and-links.md",
+    "Corfirean/coa-server-manager:20261231-custom-races-2-0-8.md",
+    "Corfirean/coa-server-manager:20261231-lightweight-update-checks.md",
+    "Corfirean/coa-server-manager:20261231-new-year-snow-greeting.md",
+    "Corfirean/coa-server-manager:20261231-reborn-playerbots-port.md"
   ],
   "releases": [
     {
@@ -1196,6 +1200,20 @@
       ],
       "commit": "ff20b3b1550d9591d83f230a7dd650a69c15aaa2",
       "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.4...v1.0.5"
+    },
+    {
+      "tag": "v1.0.6",
+      "version": "1.0.6",
+      "date": "2026-12-31",
+      "url": "https://github.com/Corfirean/coa-server-manager/releases/tag/v1.0.6",
+      "notes": [
+        "Updated Custom Races client patches to 2.0.8",
+        "Background update checks no longer block module management",
+        "Winter snowfall effect and New Year 2027 greeting",
+        "Warcraft Reborn keeps the active database port for bot plugins"
+      ],
+      "commit": "9d670f3b9fb350057a444762fad01369410c45c0",
+      "compare": "https://github.com/Corfirean/coa-server-manager/compare/v1.0.5...v1.0.6"
     }
   ]
 }
