@@ -1453,7 +1453,7 @@ const es: Partial<Record<keyof typeof en, string>> = {
   "settings.disableSnowHint": "Oculta el efecto de nieve invernal en la ventana del Manager.",
   "holiday.nySubtitle": "Saludo de Año Nuevo",
   "holiday.nyTitle": "¡Feliz Año Nuevo 2027!",
-  "holiday.nyBody": "Gracias a todos los que os habéis unido desde octubre: por jugar, alojar vuestros propios reinos, informar de errores y compartir ideas. Es increíble ver cómo ha crecido esta comunidad en estos últimos meses.\n\n¡Os deseo un feliz Año Nuevo 2027 lleno de partidas fluidas, buen botín, grandes recuerdos y aventuras épicas en Azeroth!",
+  "holiday.nyBody": "¡Os deseo un feliz Año Nuevo 2027!\n\nQue el nuevo año os traiga partidas fluidas, buen botín, buenos momentos con los vuestros y muchas aventuras épicas en Azeroth. ¡Gracias por estar aquí!",
   "holiday.nySignoff": "— Corfirean",
   "holiday.nyClose": "¡Feliz Año Nuevo!",
   "holiday.viewGreeting": "Ver felicitación de Año Nuevo",
