@@ -1720,6 +1720,14 @@ const ru: Partial<Record<keyof typeof en, string>> = {
   "remote.link.wiki": "FAQ / Wiki",
   "remote.link.discord": "Discord",
   "remote.link.bugs": "Баг-трекер",
+  "settings.disableSnow": "Отключить снег",
+  "settings.disableSnowHint": "Скрыть зимний снегопад в окне менеджера.",
+  "holiday.nySubtitle": "Новогоднее поздравление",
+  "holiday.nyTitle": "С Новым 2027 годом!",
+  "holiday.nyBody": "Спасибо всем, кто играет, поднимает свои миры, присылает баг-репорты и делится идеями весь этот год. Ваша поддержка помогает проекту развиваться.\n\nЖелаю вам счастливого Нового года, стабильной работы серверов, удачного лута, тёплых моментов и ярких приключений в Азероте!",
+  "holiday.nySignoff": "— Corfirean",
+  "holiday.nyClose": "С Новым годом!",
+  "holiday.viewGreeting": "Показать новогоднее поздравление",
 };
 
 export default ru;

@@ -6,6 +6,8 @@ import { Shell } from "@/screens/Shell";
 import { InstallServer } from "@/screens/InstallServer";
 import { RemoteClient } from "@/screens/RemoteClient";
 import { UpdateBanner } from "@/components/UpdateBanner";
+import { Snowfall } from "@/components/Snowfall";
+import { NewYearGreeting } from "@/components/NewYearGreeting";
 import { autoUpdateEnabled, installOnClose, lookForUpdate } from "@/lib/selfUpdate";
 
 type View = "welcome" | "add" | "import" | "install" | "remote";
@@ -128,6 +130,8 @@ export default function App() {
   return (
     <>
       <Main />
+      <Snowfall />
+      <NewYearGreeting />
       <UpdateBanner />
     </>
   );

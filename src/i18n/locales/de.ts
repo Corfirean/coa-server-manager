@@ -1449,6 +1449,14 @@ const de: Partial<Record<keyof typeof en, string>> = {
   "remote.link.wiki": "FAQ / Wiki",
   "remote.link.discord": "Discord",
   "remote.link.bugs": "Fehler melden",
+  "settings.disableSnow": "Schneefall deaktivieren",
+  "settings.disableSnowHint": "Schaltet den winterlichen Schneefall im Manager-Fenster aus.",
+  "holiday.nySubtitle": "Neujahrsgruß",
+  "holiday.nyTitle": "Frohes neues Jahr 2027!",
+  "holiday.nyBody": "Vielen Dank, dass ihr das ganze Jahr über gespielt, eigene Realms betrieben, Fehler gemeldet und Feedback geteilt habt. Eure Unterstützung bringt dieses Projekt immer weiter voran.\n\nIch wünsche euch ein glückliches neues Jahr voller stabiler Runs, großartigem Loot, schöner Erinnerungen und epischer Abenteuer in Azeroth!",
+  "holiday.nySignoff": "— Corfirean",
+  "holiday.nyClose": "Frohes neues Jahr!",
+  "holiday.viewGreeting": "Neujahrsgruß anzeigen",
 };
 
 export default de;

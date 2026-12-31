@@ -552,6 +552,13 @@ pub struct Preview {
     /// the database itself and reports its own failure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub database_check_error: Option<String>,
+    /// False for lightweight background version-only checks that skip locking and hashing files on disk.
+    #[serde(default = "default_true")]
+    pub files_checked: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Whether looking for an update may start the database to count pending SQL.
@@ -690,6 +697,41 @@ pub fn preview_with(
             .unwrap_or(0),
         database_checked,
         database_check_error,
+        files_checked: true,
+    })
+}
+
+/// Lightweight background update check: compares the installed version against the signed manifest without acquiring
+/// the maintenance lock, hashing files on disk, or starting the database.
+pub fn preview_version_only(
+    root: &Path,
+    meta: &InstallMeta,
+    source: &Source,
+    trusted_key: &str,
+) -> Result<Preview> {
+    let meta_dir = crate::registry::metadata_dir_for(root)?;
+    let current_meta = MetaDir::open(&meta_dir).map(|(_, m)| m).unwrap_or_else(|_| meta.clone());
+    let (m, _) = fetch_manifest(source, trusted_key)?;
+    refuse_wrong_platform(root, &m)?;
+    check_manifest(&m)?;
+    reject_downgrade(&current_meta, &m)?;
+    let up_to_date = current_meta.core.version.as_deref() == Some(m.version.as_str());
+    Ok(Preview {
+        from_version: current_meta.core.version,
+        to_version: m.version,
+        latest_version: None,
+        items: Vec::new(),
+        conflicts: Vec::new(),
+        migrations: m.migrations.len(),
+        pending_migrations: if up_to_date { 0 } else { m.migrations.len() },
+        download_bytes: m
+            .archive
+            .as_ref()
+            .map(|a| a.parts.iter().map(|p| p.size).sum())
+            .unwrap_or(0),
+        database_checked: false,
+        database_check_error: None,
+        files_checked: false,
     })
 }
 
@@ -2599,6 +2641,32 @@ mod tests {
                 assert!(!w.root.join(CONNECTION).exists());
             }
         }
+    }
+
+    #[test]
+    fn preview_version_only_skips_lock_and_file_hashing() {
+        let w = world(&[], true);
+        let (_, meta) = MetaDir::open(&w.meta).unwrap();
+        // Hold the maintenance lock to prove background checks never wait for or fail on it.
+        let _lock = operation_lock_for(&w.meta, "installing module", false).unwrap();
+        let src = Source::Dir(w.pkg.clone());
+        let p = preview_version_only(&w.root, &meta, &src, &w.key).unwrap();
+        assert!(!p.files_checked);
+        assert!(!p.database_checked);
+        assert!(p.items.is_empty());
+        assert!(p.conflicts.is_empty());
+        assert_eq!(p.from_version.as_deref(), Some("1.0.0"));
+        assert_eq!(p.to_version, "2.0.0");
+        assert_eq!(p.pending_migrations, 1);
+
+        // When versions match, pending_migrations is 0.
+        let mut same = meta.clone();
+        same.core.version = Some("2.0.0".into());
+        fsx::atomic_write_json(&w.meta.join("install.json"), &same).unwrap();
+        let p2 = preview_version_only(&w.root, &same, &src, &w.key).unwrap();
+        assert!(!p2.files_checked);
+        assert_eq!(p2.from_version.as_deref(), Some("2.0.0"));
+        assert_eq!(p2.pending_migrations, 0);
     }
 
     #[test]

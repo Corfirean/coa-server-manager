@@ -170,7 +170,15 @@ pub fn prepare_playerbots(root: &Path, mysql_port: u16, mysql: &dyn Fn(&str) -> 
     let mut schemas: Vec<(&str, String)> = Vec::new();
     for (kind, key) in [("characters", "CharacterDatabaseInfo"), ("world", "WorldDatabaseInfo")] {
         let schema = world.get(key).and_then(|v| v.rsplit(';').next()).unwrap_or("").to_string();
-        let ok = matches!(schema.as_str(), "acore_world" | "acore_characters" | "acore_world_wildcard" | "acore_characters_wildcard");
+        let ok = matches!(
+            schema.as_str(),
+            "acore_world"
+                | "acore_characters"
+                | "acore_world_wildcard"
+                | "acore_characters_wildcard"
+                | "acore_world_reborn"
+                | "acore_characters_reborn"
+        );
         if !ok {
             return Err(Error::Invalid("Unsupported world/characters database for SQUID Playerbots.".into()));
         }
@@ -388,6 +396,31 @@ mod tests {
     fn base_tables_are_found() {
         let t = created_tables("CREATE TABLE IF NOT EXISTS `ai_playerbot_names` (\n id int);\ncreate table playerbots_random_bots(x int);\n-- CREATE INDEX i ON t(x);");
         assert_eq!(t, ["ai_playerbot_names".to_string(), "playerbots_random_bots".to_string()].into_iter().collect());
+    }
+
+    #[test]
+    fn reborn_schemas_are_accepted() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let modules = root.join("Core/configs/modules");
+        std::fs::create_dir_all(&modules).unwrap();
+        std::fs::write(modules.join("playerbots.conf"), "AiPlayerbot.Enabled = 1\n").unwrap();
+        std::fs::create_dir_all(root.join("Settings")).unwrap();
+        let app_pw = "a".repeat(48);
+        std::fs::write(
+            root.join("Settings/database.json"),
+            format!(r#"{{"rootPassword":"{}","appPassword":"{app_pw}"}}"#, "b".repeat(48)),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("Core/configs/worldserver.conf"),
+            "WorldDatabaseInfo = \"127.0.0.1;3307;acore;pw;acore_world_reborn\"\nCharacterDatabaseInfo = \"127.0.0.1;3307;acore;pw;acore_characters_reborn\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("Extras/SquidPlayerbots/sql/playerbots/base")).unwrap();
+        prepare_playerbots(root, 3307, &|_| Ok(String::new()), &|_| {}).unwrap();
+        let conf = std::fs::read_to_string(modules.join("playerbots.conf")).unwrap();
+        assert!(conf.contains("127.0.0.1;3307;acore;"), "{conf}");
     }
 
     #[test]

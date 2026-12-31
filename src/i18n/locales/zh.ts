@@ -1451,6 +1451,14 @@ const zh = {
   "remote.link.wiki": "FAQ / 百科",
   "remote.link.discord": "Discord",
   "remote.link.bugs": "问题反馈",
+  "settings.disableSnow": "关闭雪花效果",
+  "settings.disableSnowHint": "关闭管理器窗口中的冬季飘雪效果。",
+  "holiday.nySubtitle": "新年祝福",
+  "holiday.nyTitle": "2027 新年快乐！",
+  "holiday.nyBody": "感谢大家这一年来的游玩、自建服务器、反馈问题和提出建议。正是你们的支持让这个项目不断前进。\n\n祝大家新年快乐、服务器稳定顺畅、战利品满满，在艾泽拉斯度过更多温暖而难忘的史诗冒险！",
+  "holiday.nySignoff": "— Corfirean",
+  "holiday.nyClose": "新年快乐！",
+  "holiday.viewGreeting": "查看新年祝福",
 } as const;
 
 export default zh;

@@ -28,7 +28,7 @@ export interface ServerUpdateState {
 const EMPTY: ServerUpdateState = { preview: null, available: false, checking: false, applying: false, step: null, percent: 0, error: null, uiError: null, stateError: null, stateRevision: 0, result: null };
 const states = new Map<string, ServerUpdateState>();
 const listeners = new Set<() => void>();
-export const CHECK_EVERY_MS = 5 * 60 * 1000;
+export const CHECK_EVERY_MS = 30 * 60 * 1000;
 
 const get = (id: string) => states.get(id) ?? EMPTY;
 export function serverUpdateBlocksRestart(id: string): boolean {
@@ -56,7 +56,7 @@ export async function checkServerUpdate(id: string, background = false): Promise
   }
 }
 
-/** Check now and then every five minutes. Returns the function that stops it. */
+/** Check now and then every 30 minutes. Returns the function that stops it. */
 export function startServerUpdatePolling(id: string): () => void {
   void checkServerUpdate(id, true);
   const t = setInterval(() => void checkServerUpdate(id, true), CHECK_EVERY_MS);
@@ -97,6 +97,18 @@ export async function applyServerUpdate(id: string, opts?: { choices: Record<str
   const current = get(id);
   if (current.applying || current.stateError || (current.result && "pending" in current.result)) return false;
   if (!opts && (!p || p.conflicts.length > 0)) return false;
+  if (!opts && p && p.files_checked === false) {
+    set(id, { checking: true });
+    try {
+      const full = await api.checkUpdate(id, undefined, false);
+      set(id, { preview: full, available: !isUpdateCurrent(full), error: null, checking: false });
+      if (isUpdateCurrent(full) || full.conflicts.length > 0) return false;
+    } catch (e) {
+      const ui = asUiError(e);
+      set(id, { error: ui.human.code, uiError: ui, checking: false });
+      return false;
+    }
+  }
   // The update stops a running server and proves the new build by starting it; a server that was stopped stays stopped
   // unless the owner asked for it to start.
   const wasRunning = await api.status(id).then((s) => [s.observed.mysql, s.observed.auth, s.observed.world].some((x) => x.state === "running" || x.state === "starting")).catch(() => true);

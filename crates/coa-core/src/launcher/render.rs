@@ -165,6 +165,19 @@ pub fn prepare(root: &Path, config: &Settings) -> Result<Vec<PathBuf>> {
         std::fs::write(root.join(rel), windows_text(&text))?;
         written.push(root.join(rel));
     }
+    // Keep PlayerbotsDatabaseInfo synchronized with the active MySQL port even when SQUID is disabled so a loaded
+    // plugin never fails trying to reach a stale default port (e.g. after port relocation or switching to Reborn).
+    let playerbots_conf = root.join("Core/configs/modules/playerbots.conf");
+    if playerbots_conf.is_file() {
+        super::squid::set_options(
+            &playerbots_conf,
+            &[(
+                "PlayerbotsDatabaseInfo",
+                format!("\"127.0.0.1;{mysql_port};acore;{app_password};acore_playerbots\""),
+            )],
+        )?;
+        written.push(playerbots_conf);
+    }
     state::write_json(&previous, &signature)?;
     Ok(written)
 }
@@ -310,6 +323,21 @@ mod tests {
         let cfg = Settings::load(d.path(), 0).unwrap();
         let err = prepare(d.path(), &cfg).unwrap_err().to_string();
         assert!(err.contains("worldserver.conf.template: @UNKNOWN@"), "{err}");
+    }
+
+    #[test]
+    fn playerbots_conf_port_is_synced_on_prepare() {
+        let d = tempfile::tempdir().unwrap();
+        fixture(d.path());
+        let pb = d.path().join("Core/configs/modules/playerbots.conf");
+        std::fs::create_dir_all(pb.parent().unwrap()).unwrap();
+        std::fs::write(&pb, "AiPlayerbot.Enabled = 0\nPlayerbotsDatabaseInfo = \"127.0.0.1;3307;acore;old;acore_playerbots\"\n").unwrap();
+        let mut cfg = Settings::load(d.path(), 0).unwrap();
+        cfg.mysql_port = 3399;
+        prepare(d.path(), &cfg).unwrap();
+        let content = std::fs::read_to_string(&pb).unwrap();
+        assert!(content.contains(";3399;acore;"), "expected port 3399 in {content}");
+        assert!(!content.contains(";3307;"), "stale port 3307 remained in {content}");
     }
 
     #[test]

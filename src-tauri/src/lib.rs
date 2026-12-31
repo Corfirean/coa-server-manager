@@ -2161,12 +2161,9 @@ async fn check_update(
 ) -> std::result::Result<update::Preview, UiError> {
     let root = path_of(&state, &id)?;
 
-    // The check that repeats every few minutes must not start and stop the database of a stopped server.
-    let access = if background.unwrap_or(false) {
-        update::DatabaseAccess::OnlyIfRunning
-    } else {
-        update::DatabaseAccess::Start
-    };
+    // Background checks only compare manifest versions so they never acquire the maintenance lock, hash the server
+    // directory, or start the database of a stopped server.
+    let background_only = background.unwrap_or(false);
     blocking(move || {
         let (_, meta) = install_meta(&root)?;
         let selection = coa_core::update_route::select(
@@ -2174,14 +2171,23 @@ async fn check_update(
             update_source(source)?,
             coa_core::signing::EMBEDDED_PUBLIC_KEY,
         )?;
-        let mut preview = update::preview_with(
-            &root,
-            &meta,
-            &selection.source,
-            coa_core::signing::EMBEDDED_PUBLIC_KEY,
-            &Default::default(),
-            access,
-        )?;
+        let mut preview = if background_only {
+            update::preview_version_only(
+                &root,
+                &meta,
+                &selection.source,
+                coa_core::signing::EMBEDDED_PUBLIC_KEY,
+            )?
+        } else {
+            update::preview_with(
+                &root,
+                &meta,
+                &selection.source,
+                coa_core::signing::EMBEDDED_PUBLIC_KEY,
+                &Default::default(),
+                update::DatabaseAccess::Start,
+            )?
+        };
         preview.latest_version = selection.latest_version;
         Ok(preview)
     })

@@ -1718,6 +1718,14 @@ const en = {
   "remote.link.wiki": "FAQ / Wiki",
   "remote.link.discord": "Discord",
   "remote.link.bugs": "Bug Tracker",
+  "settings.disableSnow": "Disable snowfall",
+  "settings.disableSnowHint": "Turn off the winter snowfall effect in the Manager window.",
+  "holiday.nySubtitle": "Holiday Greeting",
+  "holiday.nyTitle": "Happy New Year 2027!",
+  "holiday.nyBody": "Thank you for playing, hosting your own realms, reporting bugs, and sharing feedback throughout the year. Your support keeps this project moving forward.\n\nWishing you a joyful New Year filled with smooth runs, great loot, warm memories, and plenty of epic adventures in Azeroth!",
+  "holiday.nySignoff": "— Corfirean",
+  "holiday.nyClose": "Happy New Year!",
+  "holiday.viewGreeting": "Show New Year greeting",
 } as const;
 
 export default en;

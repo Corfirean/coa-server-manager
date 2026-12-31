@@ -97,9 +97,35 @@ pre,
   }
 }
 
+@keyframes coa-snow-fall {
+  0% {
+    transform: translate3d(0, -12px, 0);
+  }
+  50% {
+    transform: translate3d(var(--coa-snow-drift, 20px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 105vh, 0);
+  }
+}
+
+.coa-snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.95) 0%, rgb(219 234 254 / 0.6) 65%, transparent 100%);
+  animation-name: coa-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
     transition: none !important;
+  }
+  .coa-snow-layer {
+    display: none;
   }
 }

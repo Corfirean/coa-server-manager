@@ -95,6 +95,20 @@ export function ServerUpdateCard({ serverId, onHistory, onAttention }: { serverI
     if (!pendingChecked || pendingStateError || pending) return;
     setError(null);
     setDone(null);
+    if (preview && preview.files_checked === false && !isUpdateCurrent(preview)) {
+      setBusy("check");
+      try {
+        const full = await api.checkUpdate(serverId, source.trim() || undefined, false);
+        setManual({ revision: getServerUpdateRevision(serverId), preview: full });
+        setChoices({});
+        if (isUpdateCurrent(full) || full.conflicts.length > 0) return;
+      } catch (e) {
+        setError(asUiError(e));
+        return;
+      } finally {
+        setBusy(null);
+      }
+    }
     await applyServerUpdate(serverId, { choices, source: source.trim() || undefined });
   }
 

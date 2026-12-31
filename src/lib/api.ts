@@ -684,6 +684,8 @@ export interface UpdatePreview {
   database_checked?: boolean;
   /** Set when the database could not be inspected; the file comparison is still valid. */
   database_check_error?: string;
+  /** False for lightweight background checks that only compare manifest versions without scanning files. */
+  files_checked?: boolean;
 }
 
 export interface UpdateTxn {
