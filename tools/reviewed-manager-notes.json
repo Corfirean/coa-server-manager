@@ -1,10 +1,9 @@
 {
-  "version": "1.0.5",
+  "version": "1.0.6",
   "notes": [
-    "Updates continue after an interrupted download, and GitHub buttons open again",
-    "Stop or restart the world without stopping the database",
-    "Run your own command before or after the server starts or stops",
-    "A new Events page switches holidays and other in-game events",
-    "Module build controls, SQL preview, compat shims, modular UI and 23 addons"
+    "Background update checks no longer block module management",
+    "Warcraft Reborn keeps the active database port for bot plugins",
+    "Winter snowfall effect and New Year 2027 greeting",
+    "Updated Custom Races client patches to 2.0.8"
   ]
 }

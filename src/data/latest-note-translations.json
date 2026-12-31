@@ -105,7 +105,13 @@
       "Stop or restart the world without stopping the database": "Останавливайте и перезапускайте мир, не останавливая базу данных",
       "Run your own command before or after the server starts or stops": "Запускайте свою команду до или после запуска и остановки сервера",
       "A new Events page switches holidays and other in-game events": "Новая страница «События» включает праздники и другие игровые события",
-      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Управление сборкой модулей, предпросмотр SQL, прослойки совместимости, новый экран модулей и 23 аддона"
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Управление сборкой модулей, предпросмотр SQL, прослойки совместимости, новый экран модулей и 23 аддона",
+      "Background update checks no longer block module management": "Фоновая проверка обновлений больше не блокирует управление модулями",
+      "Warcraft Reborn keeps the active database port for bot plugins": "Warcraft Reborn сохраняет актуальный порт базы данных для плагинов ботов",
+      "Winter snowfall effect and New Year 2027 greeting": "Эффект зимнего снегопада и поздравление с Новым 2027 годом",
+      "Updated Custom Races client patches to 2.0.8": "Клиентские патчи Custom Races обновлены до версии 2.0.8",
+      "Linux server install, module analysis and startup now work reliably": "Установка Linux-сервера, анализ модулей и запуск теперь работают надёжно",
+      "Confirming module SQL migrations now applies them to the database": "Подтверждение SQL-миграций модуля теперь применяет их к базе данных"
     },
     "de": {
       "The game client link points to the new community site address, coa-core.org": "Der Link zum Spielclient führt jetzt zur neuen Adresse der Community-Website, coa-core.org",
@@ -212,7 +218,13 @@
       "Stop or restart the world without stopping the database": "Welt stoppen oder neu starten, ohne die Datenbank zu beenden",
       "Run your own command before or after the server starts or stops": "Eigenen Befehl vor oder nach dem Starten oder Stoppen des Servers ausführen",
       "A new Events page switches holidays and other in-game events": "Die neue Seite „Events“ schaltet Feiertage und andere Spielereignisse",
-      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Steuerung der Modul-Builds, SQL-Vorschau, Kompatibilitätsschichten, neu gegliederte Modulseite und 23 Addons"
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Steuerung der Modul-Builds, SQL-Vorschau, Kompatibilitätsschichten, neu gegliederte Modulseite und 23 Addons",
+      "Background update checks no longer block module management": "Update-Prüfungen im Hintergrund blockieren die Modulverwaltung nicht mehr",
+      "Warcraft Reborn keeps the active database port for bot plugins": "Warcraft Reborn übernimmt den aktiven Datenbankport für Bot-Plugins",
+      "Winter snowfall effect and New Year 2027 greeting": "Winterlicher Schneefall und Neujahrsgruß 2027",
+      "Updated Custom Races client patches to 2.0.8": "Client-Patches für Custom Races auf Version 2.0.8 aktualisiert",
+      "Linux server install, module analysis and startup now work reliably": "Installation, Modulanalyse und Start des Linux-Servers funktionieren jetzt zuverlässig",
+      "Confirming module SQL migrations now applies them to the database": "Die Bestätigung von SQL-Migrationen eines Moduls wendet diese nun auf die Datenbank an"
     },
     "fr": {
       "The game client link points to the new community site address, coa-core.org": "Le lien vers le client du jeu mène à la nouvelle adresse du site de la communauté, coa-core.org",
@@ -319,7 +331,13 @@
       "Stop or restart the world without stopping the database": "Arrêtez ou redémarrez le monde sans arrêter la base de données",
       "Run your own command before or after the server starts or stops": "Exécutez votre propre commande avant ou après le démarrage ou l’arrêt du serveur",
       "A new Events page switches holidays and other in-game events": "La nouvelle page Événements gère les fêtes et autres événements du jeu",
-      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Contrôle de la compilation des modules, aperçu SQL, couches de compatibilité, interface réorganisée et 23 addons"
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Contrôle de la compilation des modules, aperçu SQL, couches de compatibilité, interface réorganisée et 23 addons",
+      "Background update checks no longer block module management": "Les vérifications de mise à jour en arrière-plan ne bloquent plus la gestion des modules",
+      "Warcraft Reborn keeps the active database port for bot plugins": "Warcraft Reborn conserve le port actif de la base de données pour les plugins de bots",
+      "Winter snowfall effect and New Year 2027 greeting": "Effet de neige hivernale et vœux du Nouvel An 2027",
+      "Updated Custom Races client patches to 2.0.8": "Correctifs clients Custom Races mis à jour vers la version 2.0.8",
+      "Linux server install, module analysis and startup now work reliably": "L'installation, l'analyse des modules et le démarrage du serveur Linux fonctionnent désormais de façon fiable",
+      "Confirming module SQL migrations now applies them to the database": "La confirmation des migrations SQL d'un module les applique désormais à la base de données"
     },
     "es": {
       "The game client link points to the new community site address, coa-core.org": "El enlace al cliente del juego apunta a la nueva dirección del sitio de la comunidad, coa-core.org",
@@ -426,7 +444,13 @@
       "Stop or restart the world without stopping the database": "Detén o reinicia el mundo sin detener la base de datos",
       "Run your own command before or after the server starts or stops": "Ejecuta tu propio comando antes o después de iniciar o detener el servidor",
       "A new Events page switches holidays and other in-game events": "La nueva página Eventos activa las festividades y otros eventos del juego",
-      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Control de compilación de módulos, vista previa de SQL, capas de compatibilidad, interfaz modular y 23 addons"
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "Control de compilación de módulos, vista previa de SQL, capas de compatibilidad, interfaz modular y 23 addons",
+      "Background update checks no longer block module management": "Las comprobaciones de actualización en segundo plano ya no bloquean la gestión de módulos",
+      "Warcraft Reborn keeps the active database port for bot plugins": "Warcraft Reborn mantiene el puerto activo de la base de datos para los plugins de bots",
+      "Winter snowfall effect and New Year 2027 greeting": "Efecto de nieve invernal y felicitación de Año Nuevo 2027",
+      "Updated Custom Races client patches to 2.0.8": "Parches del cliente Custom Races actualizados a la versión 2.0.8",
+      "Linux server install, module analysis and startup now work reliably": "La instalación, el análisis de módulos y el arranque del servidor Linux ahora funcionan de forma fiable",
+      "Confirming module SQL migrations now applies them to the database": "Confirmar las migraciones SQL de un módulo ahora las aplica a la base de datos"
     },
     "zh": {
       "The game client link points to the new community site address, coa-core.org": "游戏客户端链接现指向社区网站的新地址 coa-core.org",
@@ -533,7 +557,13 @@
       "Stop or restart the world without stopping the database": "停止或重启世界服务器时无需停止数据库",
       "Run your own command before or after the server starts or stops": "在服务器启动或停止前后运行你自己的命令",
       "A new Events page switches holidays and other in-game events": "新的“活动”页面可开关节日和其他游戏内活动",
-      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "模块编译控制、SQL 预览、兼容层、重新划分的模块界面和 23 个插件"
+      "Module build controls, SQL preview, compat shims, modular UI and 23 addons": "模块编译控制、SQL 预览、兼容层、重新划分的模块界面和 23 个插件",
+      "Background update checks no longer block module management": "后台更新检查不再阻塞模块管理",
+      "Warcraft Reborn keeps the active database port for bot plugins": "Warcraft Reborn 为机器人插件保留当前活动的数据库端口",
+      "Winter snowfall effect and New Year 2027 greeting": "冬季飘雪效果与 2027 新年祝福",
+      "Updated Custom Races client patches to 2.0.8": "Custom Races 客户端补丁更新至 2.0.8",
+      "Linux server install, module analysis and startup now work reliably": "Linux 服务器安装、模块分析和启动现已稳定可靠",
+      "Confirming module SQL migrations now applies them to the database": "确认模块 SQL 迁移后现会将其应用到数据库"
     }
   },
   "server": {
