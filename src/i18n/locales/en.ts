@@ -1722,7 +1722,7 @@ const en = {
   "settings.disableSnowHint": "Turn off the winter snowfall effect in the Manager window.",
   "holiday.nySubtitle": "Holiday Greeting",
   "holiday.nyTitle": "Happy New Year 2027!",
-  "holiday.nyBody": "Thank you for playing, hosting your own realms, reporting bugs, and sharing feedback throughout the year. Your support keeps this project moving forward.\n\nWishing you a joyful New Year filled with smooth runs, great loot, warm memories, and plenty of epic adventures in Azeroth!",
+  "holiday.nyBody": "Thank you to everyone who joined since October — playing, hosting your own realms, reporting bugs, and sharing ideas. It's been amazing watching this community grow over these past few months.\n\nWishing you a joyful New Year 2027 filled with smooth runs, great loot, warm memories, and plenty of epic adventures in Azeroth!",
   "holiday.nySignoff": "— Corfirean",
   "holiday.nyClose": "Happy New Year!",
   "holiday.viewGreeting": "Show New Year greeting",

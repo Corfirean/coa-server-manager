@@ -553,12 +553,7 @@ pub struct Preview {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub database_check_error: Option<String>,
     /// False for lightweight background version-only checks that skip locking and hashing files on disk.
-    #[serde(default = "default_true")]
     pub files_checked: bool,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 /// Whether looking for an update may start the database to count pending SQL.

@@ -14,41 +14,30 @@ use crate::download::Cancel;
 use crate::error::{Error, Result};
 use crate::fsx;
 
-pub const CLIENT_VERSION: &str = "2.0.7";
+pub const CLIENT_VERSION: &str = "2.0.8";
 pub const MANIFEST_FILENAME: &str = "custom_races_patch_manifest.txt";
 /// Files earlier releases installed that the current release no longer ships (removed on update).
 #[cfg(test)]
 const RETIRED_FILES: &[&str] = &["Ascension.exe"];
-/// The client archives of the coa-custom-2.0.7 release. Clients 1 to 21 are byte for byte the archives of the
-/// earlier releases and keep the file names the Manager already saved them under, so a verified copy in the cache or in
-/// Downloads is not fetched again. The server archive is read only for its client addons; the SkinCollection
-/// (Skinshifter) addon in Client 17 is not installed (see RACE_ADDONS). Order matters: a later archive replaces a file of
-/// an earlier one; Client 17 carries the newer Ascension_Subclass and Client 22 a newer one still, and Client 23 comes last.
+/// The client archives of the coa-custom-2.0.8 release. Clients 7 to 9 are byte for byte the archives of
+/// 2.0.3 Clients 12 to 14 and keep the file names the Manager already saved them under, so a verified copy in the
+/// cache or in Downloads is not fetched again. The server archive is read only for its client addons; the
+/// SkinCollection (Skinshifter) addon in Client 10 is not installed (see RACE_ADDONS). Order matters: Server.zip
+/// comes before Client 10 so Client 10's newer Ascension_Subclass replaces Server.zip's older copy.
 pub const ARCHIVES: &[(&str, &str)] = &[
-    ("CoA-Custom-V2-Client-1.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-1.zip"),
-    ("CoA-Custom-V2-Client-2.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-2.zip"),
-    ("CoA-Custom-V2-Client-3.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-3.zip"),
-    ("CoA-Custom-V2-Client-4.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-4.zip"),
-    ("CoA-Custom-V2-Client-5.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-5.zip"),
-    ("CoA-Custom-V2-Client-6.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-6.zip"),
-    ("CoA-Custom-V2-Client-7.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-7.zip"),
-    ("CoA-Custom-V2-Client-8.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-8.zip"),
-    ("CoA-Custom-V2-Client-9.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-9.zip"),
-    ("CoA-Custom-V2.0.2-Client-10.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-10.zip"),
-    ("CoA-Custom-V2.0.2-Client-11.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-11.zip"),
-    ("CoA-Custom-V2.0.3-Client-12.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-12.zip"),
-    ("CoA-Custom-V2.0.3-Client-13.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-13.zip"),
-    ("CoA-Custom-V2.0.3-Client-14.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-14.zip"),
-    ("CoA-Custom-V2.0.3-Client-15.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-15.zip"),
-    ("CoA-Custom-V2.0.3-Client-16.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-16.zip"),
-    ("CoA-Custom-V2.0.7-Server.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Server.zip"),
-    ("CoA-Custom-V2.0.2-Client-17.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-17.zip"),
-    ("CoA-Custom-V2.0.3-Client-18.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-18.zip"),
-    ("CoA-Custom-V2.0.6-Client-19.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-19.zip"),
-    ("CoA-Custom-V2.0.6-Client-20.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-20.zip"),
-    ("CoA-Custom-V2.0.6-Client-21.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-21.zip"),
-    ("CoA-Custom-V2.0.7-Client-22.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-22.zip"),
-    ("CoA-Custom-V2.0.7-Client-23.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.7/CoA-Custom-V2.0.7-Client-23.zip"),
+    ("CoA-Custom-V2.0.8-Client-1.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-1.zip"),
+    ("CoA-Custom-V2.0.8-Client-2.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-2.zip"),
+    ("CoA-Custom-V2.0.8-Client-3.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-3.zip"),
+    ("CoA-Custom-V2.0.8-Client-4.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-4.zip"),
+    ("CoA-Custom-V2.0.8-Client-5.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-5.zip"),
+    ("CoA-Custom-V2.0.8-Client-6.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-6.zip"),
+    ("CoA-Custom-V2.0.3-Client-12.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-7.zip"),
+    ("CoA-Custom-V2.0.3-Client-13.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-8.zip"),
+    ("CoA-Custom-V2.0.3-Client-14.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-9.zip"),
+    ("CoA-Custom-V2.0.8-Server.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Server.zip"),
+    ("CoA-Custom-V2.0.8-Client-10.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-10.zip"),
+    ("CoA-Custom-V2.0.8-Client-11.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-11.zip"),
+    ("CoA-Custom-V2.0.8-Client-12.zip", "https://github.com/ilusixn/CustomRacesCoa/releases/download/coa-custom-2.0.8/CoA-Custom-V2.0.8-Client-12.zip"),
 ];
 
 pub const RACE_MPQS: &[&str] = &[
@@ -148,6 +137,7 @@ pub const RACE_MPQS: &[&str] = &[
     "patch-ZZZZZZH.MPQ",
     "patch-ZZZZZZJ.MPQ",
     "patch-ZZZZZZK.MPQ",
+    "patch-ZZZZZZL.MPQ",
     "patch-retail-001.mpq",
     "patch-retail-002.mpq",
     "patch-retail-003.mpq",
@@ -464,6 +454,8 @@ fn patch_files(client: &Path) -> Result<Vec<PatchFile>> {
         include_str!("custom_races_hashes_2_0_3.json")
     } else if manifest.lines().any(|line| line == "# CoA Custom 2.0.6") {
         include_str!("custom_races_hashes_2_0_6.json")
+    } else if manifest.lines().any(|line| line == "# CoA Custom 2.0.7") {
+        include_str!("custom_races_hashes_2_0_7.json")
     } else {
         include_str!("custom_races_hashes.json")
     };
@@ -1124,49 +1116,29 @@ fn stage_root_asset(staging: &Path, relative: &str, reader: &mut impl Read) -> R
 
 fn archive_job(filename: &str, url: &str, cache: &Path) -> Result<crate::download::Job> {
     let (size, sha256) = match filename {
-        "CoA-Custom-V2-Client-1.zip" => (
-            1_513_021_586,
-            "a9dd51ed2d90fb048d549602f40f5429d56e2df0df5606a38781b358fa369568",
+        "CoA-Custom-V2.0.8-Client-1.zip" => (
+            1_528_128_689,
+            "de99c09a3939298d61049be4d3f8303488624f0e41257998bf351d146ea546a4",
         ),
-        "CoA-Custom-V2-Client-2.zip" => (
-            1_198_283_005,
-            "ab084a55509ccbcc2977a06dd0c01fa879973a1892baaacaeb3ff52f3dfc750e",
+        "CoA-Custom-V2.0.8-Client-2.zip" => (
+            1_721_297_753,
+            "a3a90dbc74e3c924d277047dcb259a0e780fa5974e2f663b268643b7bcd98654",
         ),
-        "CoA-Custom-V2-Client-3.zip" => (
-            1_671_130_705,
-            "0af34199f0739ce086adb0371d3de7c1a0f5ca9c62ecde6b0efe9286e33874a8",
+        "CoA-Custom-V2.0.8-Client-3.zip" => (
+            1_614_790_966,
+            "2d049b5dfcce4d3bc6e0025351fc838ff9c8477dc56a631ace7db513a2947090",
         ),
-        "CoA-Custom-V2-Client-4.zip" => (
-            502_385_128,
-            "e0bd87172af989fa50a8e2b08ba4321c72b6265047482f051a1db3b80d55bcaa",
+        "CoA-Custom-V2.0.8-Client-4.zip" => (
+            1_672_466_505,
+            "f8693744f40ce0b1f4f7807a9a5dd99208d7ccbcdef91dc64a459942ba355cfc",
         ),
-        "CoA-Custom-V2-Client-5.zip" => (
-            168_079_711,
-            "73364ad1b58c6342641a848a3b20a835472834f600416606be1470386774ca78",
+        "CoA-Custom-V2.0.8-Client-5.zip" => (
+            978_486_275,
+            "b715279126e69efe61eeaa7073ba1f07632c272d9ec91a85911810f78f2cb9b4",
         ),
-        "CoA-Custom-V2-Client-6.zip" => (
-            1_881_526_537,
-            "91db79b7b451856fa9e45daea52e0fe1c04676653dd8a88e6627f04ee7b47759",
-        ),
-        "CoA-Custom-V2-Client-7.zip" => (
-            734_725_114,
-            "4c5532d775d206a3b913a6111040bb96b95c683b74c08a6131ed9f38db8e2b39",
-        ),
-        "CoA-Custom-V2-Client-8.zip" => (
-            734_216_670,
-            "bdaa1d047e8767bd5715f1e8465d116220597d9c135a43e2dda02e12ce2e5526",
-        ),
-        "CoA-Custom-V2-Client-9.zip" => (
-            195_235_400,
-            "0764893543084a12d15578fe734f66ba4519740794a6b3b3a38a08594c38c640",
-        ),
-        "CoA-Custom-V2.0.2-Client-10.zip" => (
-            73_099_250,
-            "035720776b66a18b965bbd7262154ea398f5425b8cd116fdfc5f663cd800316e",
-        ),
-        "CoA-Custom-V2.0.2-Client-11.zip" => (
-            178_667_276,
-            "9a66f782be47f66ce4ec9f4f70cb1970218fe48950a031b39aa79c091008901b",
+        "CoA-Custom-V2.0.8-Client-6.zip" => (
+            526_446_018,
+            "a36a4892bd9124a16f4e0c8ab25a7face09768131ff5e8ed18c2b66e9f72c228",
         ),
         "CoA-Custom-V2.0.3-Client-12.zip" => (
             1_053_879_059,
@@ -1180,45 +1152,21 @@ fn archive_job(filename: &str, url: &str, cache: &Path) -> Result<crate::downloa
             970_584_608,
             "cb1c9b8e2b1fba065bd0f9a252eb20a2f1031828eddef90e3f72e8729124f18c",
         ),
-        "CoA-Custom-V2.0.3-Client-15.zip" => (
-            1_106_629_165,
-            "718d45ef055aa09a48f14f74e2cb14ca3bd782d75a6e1e3f5148146f418af7b6",
+        "CoA-Custom-V2.0.8-Server.zip" => (
+            93_499_525,
+            "0d13aea6304e8621a8eee72344c3d6c339b091faa8ae7c66055e8d76a55b54cc",
         ),
-        "CoA-Custom-V2.0.3-Client-16.zip" => (
-            14_217_214,
-            "cdd9c345d9a0fa8ab9290348f83de6a5bcf05ae543bd3c58aa0d507c7725cb15",
+        "CoA-Custom-V2.0.8-Client-10.zip" => (
+            1_398_397_914,
+            "d6394d2e9cd6053420a196c7c0eb24079f6079f036fab09947979c4894a7ff21",
         ),
-        "CoA-Custom-V2.0.2-Client-17.zip" => (
-            947_478,
-            "707e09c8b95926e2d83bdc16adab763901951566caf6bf4fcebfdf4d7ba0e62a",
+        "CoA-Custom-V2.0.8-Client-11.zip" => (
+            668_890_891,
+            "a3b97ffe6a12d36ecef7ca2030bab010d996ebfb643a564f4046e66b4cf1c8b6",
         ),
-        "CoA-Custom-V2.0.7-Server.zip" => (
-            97_167_467,
-            "9ba4229006afe27171712ac74666dd0d096f922beae0cc15609bd934a0364abf",
-        ),
-        "CoA-Custom-V2.0.3-Client-18.zip" => (
-            57_277_519,
-            "04e335984443505fea88fa07930c7ecc35eec3fe7fe19cdca8dc731a688f1896",
-        ),
-        "CoA-Custom-V2.0.6-Client-19.zip" => (
-            23_737_883,
-            "073144248c5032f0a56ad733937b10499b430a0bf7f43235442ba1bb46725559",
-        ),
-        "CoA-Custom-V2.0.6-Client-20.zip" => (
-            37_380_749,
-            "83f176c4f7bc5c43b3591e0106c8ace21a70982acdc6c6ca08f458980c91c869",
-        ),
-        "CoA-Custom-V2.0.6-Client-21.zip" => (
-            10_280_556,
-            "cc873d621d8a4b16c87202edecd7ba42585deb284242d60ee812a5d090090d2c",
-        ),
-        "CoA-Custom-V2.0.7-Client-22.zip" => (
-            826_876_024,
-            "35d32bc46a68195d4bcea13181422541a1ee51aed0fe457bb5283a5963bbf91c",
-        ),
-        "CoA-Custom-V2.0.7-Client-23.zip" => (
-            25_993_433,
-            "c619c282674505a6660d0e2cf38a2bfcd1a09c7d8165aeacbee8781dc2c7efb4",
+        "CoA-Custom-V2.0.8-Client-12.zip" => (
+            266_480_784,
+            "1af6fd2d54b98ece54d962fa0037b211fb329092d3363facca9b48ebbdb29d62",
         ),
         _ => return Err(Error::Invalid("Unknown custom races archive.".into())),
     };
@@ -1689,16 +1637,33 @@ mod tests {
         assert_eq!(status.state, ClientPatchState::PartiallyInstalled);
     }
 
-    /// Servers since 0.261206.137 carry the races of CoA Custom 2.0.7 (Manager #265).
+    #[test]
+    fn the_207_client_keeps_its_hashes_and_asks_for_an_update() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join(MANIFEST_FILENAME), "# CoA Custom 2.0.7\n").unwrap();
+        let old: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(include_str!("custom_races_hashes_2_0_7.json")).unwrap();
+        let files = patch_files(temp.path()).unwrap();
+        assert_eq!(files.len(), old.len());
+        assert!(files.iter().all(|file| old.get(&file.path) == Some(&file.sha256)));
+        assert!(!files.iter().any(|file| file.path == "Data/patch-ZZZZZZL.MPQ"));
+        let status = client_patch_status(temp.path());
+        assert_eq!(status.version.as_deref(), Some("2.0.7"));
+        assert_eq!(status.state, ClientPatchState::PartiallyInstalled);
+    }
+
     #[test]
     fn the_client_release_is_complete_and_matches_the_server_races() {
-        assert_eq!(CLIENT_VERSION, "2.0.7");
+        assert_eq!(CLIENT_VERSION, "2.0.8");
         for (name, url) in ARCHIVES {
             assert!(url.contains(&format!("/coa-custom-{CLIENT_VERSION}/CoA-Custom-V{CLIENT_VERSION}-")), "{url}");
             archive_job(name, url, Path::new("cache")).unwrap();
         }
         let last: Vec<&str> = ARCHIVES.iter().rev().take(2).map(|(name, _)| *name).collect();
-        assert_eq!(last, ["CoA-Custom-V2.0.7-Client-23.zip", "CoA-Custom-V2.0.7-Client-22.zip"]);
+        assert_eq!(last, ["CoA-Custom-V2.0.8-Client-12.zip", "CoA-Custom-V2.0.8-Client-11.zip"]);
+        let server_idx = ARCHIVES.iter().position(|(n, _)| *n == "CoA-Custom-V2.0.8-Server.zip").unwrap();
+        let client10_idx = ARCHIVES.iter().position(|(n, _)| *n == "CoA-Custom-V2.0.8-Client-10.zip").unwrap();
+        assert!(server_idx < client10_idx);
         let current: std::collections::BTreeMap<String, String> =
             serde_json::from_str(include_str!("custom_races_hashes.json")).unwrap();
         let mut listed: Vec<String> = RACE_MPQS.iter().map(|name| format!("Data/{name}")).collect();
@@ -1710,11 +1675,12 @@ mod tests {
         listed.sort();
         bundled.sort();
         assert_eq!(listed, bundled);
-        // Tortollan, Satyr and Quillboar, and the last archive's executable (the Ethereal crash fix).
+        assert!(current.contains_key("Data/patch-ZZZZZZL.MPQ"));
+        // Tortollan, Satyr and Quillboar, and the 2.0.8 executable.
         for path in ["EsteriaTortollan.bin", "EsteriaSatyr.bin", "EsteriaQuillboar.bin"] {
             assert!(current.contains_key(path), "{path}");
         }
-        assert!(current["CoACustomRace.exe"].starts_with("5e083a0d635d707b"));
+        assert!(current["CoACustomRace.exe"].starts_with("dee2cc6e64117477"));
     }
 
     #[test]
